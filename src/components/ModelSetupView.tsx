@@ -328,20 +328,34 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
               </div>
             </PanelSectionRow>
 
-            {!setupStatus.binaries.whisper_cli && (
+            {(!setupStatus.binaries.whisper_cli ||
+              (activeProvider === "ollama" && !setupStatus.binaries.ollama)) && (
               <PanelSectionRow>
-                <div style={{ fontSize: "10px", opacity: 0.75, width: "100%" }}>
-                  Local Mic STT: Install <code>whisper-cli</code> on Arch/CachyOS with{" "}
-                  <code>yay -S whisper.cpp</code>.
-                </div>
-              </PanelSectionRow>
-            )}
-
-            {!setupStatus.binaries.ollama && (
-              <PanelSectionRow>
-                <div style={{ fontSize: "10px", opacity: 0.75, width: "100%" }}>
-                  Tip: On Arch/CachyOS you can also install system GPU Ollama with{" "}
-                  <code>sudo pacman -S ollama-rocm</code> (AMD) or <code>ollama-cuda</code> (NVIDIA).
+                <div
+                  style={{
+                    fontSize: "10px",
+                    opacity: 0.85,
+                    width: "100%",
+                    padding: "var(--gaiben-space-sm)",
+                    borderRadius: "var(--gaiben-radius-md)",
+                    background: "var(--gaiben-bg-surface-subtle)",
+                    lineHeight: "15px",
+                  }}
+                >
+                  <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+                    Arch / CachyOS System Packages:
+                  </div>
+                  {activeProvider === "ollama" && !setupStatus.binaries.ollama && (
+                    <div>
+                      Local LLM: <code>sudo pacman -S ollama-rocm</code> (AMD) /{" "}
+                      <code>ollama-cuda</code> (NVIDIA) / <code>ollama</code> (CPU)
+                    </div>
+                  )}
+                  {!setupStatus.binaries.whisper_cli && (
+                    <div>
+                      Voice STT: <code>sudo pacman -S whisper-cpp ggml-vulkan</code>
+                    </div>
+                  )}
                 </div>
               </PanelSectionRow>
             )}

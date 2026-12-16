@@ -23,6 +23,21 @@ ss -tlnp | grep 8181
 
 ---
 
+## Prerequisites (Arch / CachyOS)
+
+Decky Loader runs sandboxed and cannot execute `sudo pacman` automatically. Install the optional native system packages you need before running first-time setup:
+
+- **Local LLM** *(skip if using Google Gemini API)*:
+  - AMD GPU: `sudo pacman -S ollama-rocm`
+  - NVIDIA GPU: `sudo pacman -S ollama-cuda`
+  - CPU-only: `sudo pacman -S ollama`
+- **Push-to-Talk / Local Voice STT**:
+  - `sudo pacman -S whisper-cpp ggml-vulkan`
+
+*(gAIben automatically downloads Piper TTS, the fallback Piper voice, and the Whisper `tiny.en` model into `~/homebrew/data/gAIben/`.)*
+
+---
+
 ## Installation (Decky Loader — Install Plugin from ZIP)
 
 1. Build or download a release ZIP (see **Building a Release ZIP** below).

@@ -323,7 +323,7 @@ class VoicePipeline:
         if not self._setup.find_binary("whisper-cli"):
             return {
                 "ok": False,
-                "error": "whisper-cli not installed. On Arch/CachyOS run: yay -S whisper.cpp",
+                "error": "whisper-cli not installed. On Arch/CachyOS run: sudo pacman -S whisper-cpp ggml-vulkan",
             }
 
         with self._lock:

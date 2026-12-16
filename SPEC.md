@@ -182,3 +182,6 @@ Execute the build in these exact phases. After completing each phase, run linter
   - All state, polling, and `@decky/api` RPC orchestration live in headless hooks under `src/hooks/` (`useGaibenStatus`, `usePermissions`, `useModelSetup`, `useAuditLog`, `useSuggestions`).
   - All visual tokens (colors, borders, radii, blur, spacing) are centralized in `src/styles/tokens.css` so Figma design variables can be dropped in with minimal refactoring.
 - **Beta Testing Workflow:** `scripts/beta_update.sh` enables one-step terminal pull/build/install/reload cycles during development (while Decky Loader's built-in ZIP/URL installer handles end-user beta installs), and `ModelSetupView.tsx` displays the installed version + short commit hash from `build_info.json`.
+- **Prerequisites (Arch / CachyOS):**
+  - Local LLM (skip if using Gemini API): `sudo pacman -S ollama-rocm` (AMD) / `ollama-cuda` (NVIDIA) / `ollama` (CPU).
+  - Push-to-Talk / Voice (STT): `sudo pacman -S whisper-cpp ggml-vulkan`.

@@ -262,6 +262,24 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
               </PanelSectionRow>
             )}
 
+            {setupStatus && !setupStatus.binaries.whisper_cli && (
+              <PanelSectionRow>
+                <div
+                  style={{
+                    fontSize: "10px",
+                    opacity: 0.85,
+                    width: "100%",
+                    padding: "var(--gaiben-space-sm)",
+                    borderRadius: "var(--gaiben-radius-md)",
+                    background: "var(--gaiben-bg-surface-subtle)",
+                  }}
+                >
+                  For Push-to-Talk STT on Arch/CachyOS, install:{" "}
+                  <code>sudo pacman -S whisper-cpp ggml-vulkan</code>
+                </div>
+              </PanelSectionRow>
+            )}
+
             <PanelSectionRow>
               {dl?.running ? (
                 <ButtonItem layout="below" onClick={handleCancelDownload}>
@@ -305,16 +323,50 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
             </PanelSectionRow>
 
             {setupStatus && (
-              <PanelSectionRow>
-                <div style={{ fontSize: "11px", opacity: 0.8, width: "100%" }}>
-                  Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
-                  piper ({setupStatus.binaries.piper ? "OK" : "Missing"}) • voice (
-                  {setupStatus.fallback_voice.detected || setupStatus.gaben_voice.detected
-                    ? "OK"
-                    : "Missing"}
-                  )
-                </div>
-              </PanelSectionRow>
+              <>
+                <PanelSectionRow>
+                  <div style={{ fontSize: "11px", opacity: 0.8, width: "100%" }}>
+                    Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
+                    whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Missing"}) • piper (
+                    {setupStatus.binaries.piper ? "OK" : "Missing"}) • voice (
+                    {setupStatus.fallback_voice.detected || setupStatus.gaben_voice.detected
+                      ? "OK"
+                      : "Missing"}
+                    )
+                  </div>
+                </PanelSectionRow>
+
+                {(!setupStatus.binaries.ollama || !setupStatus.binaries.whisper_cli) && (
+                  <PanelSectionRow>
+                    <div
+                      style={{
+                        fontSize: "10px",
+                        opacity: 0.85,
+                        width: "100%",
+                        padding: "var(--gaiben-space-sm)",
+                        borderRadius: "var(--gaiben-radius-md)",
+                        background: "var(--gaiben-bg-surface-subtle)",
+                        lineHeight: "15px",
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+                        Arch / CachyOS System Packages:
+                      </div>
+                      {!setupStatus.binaries.ollama && (
+                        <div>
+                          Local LLM: <code>sudo pacman -S ollama-rocm</code> (AMD) /{" "}
+                          <code>ollama-cuda</code> (NVIDIA) / <code>ollama</code> (CPU)
+                        </div>
+                      )}
+                      {!setupStatus.binaries.whisper_cli && (
+                        <div>
+                          Voice STT: <code>sudo pacman -S whisper-cpp ggml-vulkan</code>
+                        </div>
+                      )}
+                    </div>
+                  </PanelSectionRow>
+                )}
+              </>
             )}
 
             {dl?.running && (
