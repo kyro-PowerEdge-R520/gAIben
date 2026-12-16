@@ -1,23 +1,6 @@
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
 import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { toaster } from "@decky/api";
-import {
-  approveAction,
-  getHardwareInfo,
-  getLLMStatus,
-  getPendingActions,
-  getPermissions,
-  getVoiceStatus,
-  HardwareResponse,
-  LLMStatus,
-  PendingAction,
-  PermissionsMap,
-  rejectAction,
-  setWakeWord,
-  testGabenVoice,
-  triggerPushToTalk,
-  VoiceStatus,
-} from "../api";
+import { useGaibenStatus } from "../hooks/useGaibenStatus";
 
 const WAKE_WORD_LIST = [
   "Hey, Steam",
@@ -29,93 +12,20 @@ const WAKE_WORD_LIST = [
 ];
 
 export const StatusAndVoice: FC = () => {
-  const [hwInfo, setHwInfo] = useState<HardwareResponse | null>(null);
-  const [llm, setLlm] = useState<LLMStatus | null>(null);
-  const [voice, setVoice] = useState<VoiceStatus | null>(null);
-  const [perms, setPerms] = useState<PermissionsMap | null>(null);
-  const [pending, setPending] = useState<PendingAction[]>([]);
-  const [pttBusy, setPttBusy] = useState<boolean>(false);
-  const [ttsBusy, setTtsBusy] = useState<boolean>(false);
-
-  const refresh = () => {
-    getHardwareInfo()
-      .then((h) => setHwInfo(h))
-      .catch((err) => console.error("Failed to fetch hardware info:", err));
-    getLLMStatus()
-      .then((l) => setLlm(l))
-      .catch((err) => console.error("Failed to fetch LLM status:", err));
-    getVoiceStatus()
-      .then((v) => setVoice(v))
-      .catch((err) => console.error("Failed to fetch voice status:", err));
-    getPermissions()
-      .then((p) => setPerms(p))
-      .catch((err) => console.error("Failed to fetch permissions:", err));
-    getPendingActions()
-      .then((pend) => setPending(pend))
-      .catch((err) => console.error("Failed to fetch pending actions:", err));
-  };
-
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  const handlePTT = async () => {
-    setPttBusy(true);
-    try {
-      const res = await triggerPushToTalk();
-      if (!res.ok) {
-        toaster.toast({
-          title: res.denied ? "gAIben Permission Denied" : "gAIben Voice",
-          body: res.error || "Push-to-Talk failed.",
-        });
-      } else {
-        toaster.toast({
-          title: "gAIben Heard",
-          body: res.transcript || "Command processed.",
-        });
-      }
-      await refresh();
-    } finally {
-      setPttBusy(false);
-    }
-  };
-
-  const handleTestVoice = async () => {
-    setTtsBusy(true);
-    try {
-      const res = await testGabenVoice();
-      toaster.toast({
-        title: res.ok ? "gAIben Voice Test" : "gAIben TTS Blocked",
-        body: res.ok
-          ? `Spoke via local Piper (${res.voice}).`
-          : res.error || "Enable Local Voice Output in Permissions.",
-      });
-    } finally {
-      setTtsBusy(false);
-    }
-  };
-
-  const handleWakeWordToggle = async (word: string, enabled: boolean) => {
-    const res = await setWakeWord(word, enabled);
-    if (!res.ok && res.error) {
-      toaster.toast({ title: "gAIben Wake Word", body: res.error });
-    }
-    await refresh();
-  };
-
-  const handleApprove = async (id: string) => {
-    const res = await approveAction(id);
-    toaster.toast({
-      title: res.ok ? "gAIben Executed" : "gAIben Blocked",
-      body: res.ok ? "Action executed." : res.error || "Action blocked.",
-    });
-    await refresh();
-  };
-
-  const handleReject = async (id: string) => {
-    await rejectAction(id);
-    await refresh();
-  };
+  const {
+    hwInfo,
+    llm,
+    voice,
+    perms,
+    pending,
+    pttBusy,
+    ttsBusy,
+    handlePTT,
+    handleTestVoice,
+    handleWakeWordToggle,
+    handleApprove,
+    handleReject,
+  } = useGaibenStatus();
 
   return (
     <div>
@@ -124,15 +34,15 @@ export const StatusAndVoice: FC = () => {
           <div
             style={{
               fontSize: "12px",
-              padding: "8px",
-              borderRadius: "6px",
-              background: "rgba(255, 255, 255, 0.06)",
+              padding: "var(--gaiben-space-md)",
+              borderRadius: "var(--gaiben-radius-md)",
+              background: "var(--gaiben-bg-surface)",
               width: "100%",
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
               <span>{hwInfo ? hwInfo.hardware.device_name : "Detecting hardware..."}</span>
-              <span style={{ color: llm?.running ? "#66bb6a" : "#ffb74d" }}>
+              <span style={{ color: llm?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)" }}>
                 {llm?.running ? (llm.healthy ? "LLM Ready" : "Starting") : "LLM Stopped"}
               </span>
             </div>
@@ -171,11 +81,11 @@ export const StatusAndVoice: FC = () => {
             <div
               key={card.id}
               style={{
-                padding: "8px",
-                marginBottom: "6px",
-                borderRadius: "6px",
-                background: "rgba(255, 183, 77, 0.12)",
-                border: "1px solid rgba(255, 183, 77, 0.35)",
+                padding: "var(--gaiben-space-md)",
+                marginBottom: "var(--gaiben-space-sm)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-warning)",
+                border: "1px solid var(--gaiben-border-warning)",
               }}
             >
               <div style={{ fontSize: "12px", fontWeight: 600 }}>{card.summary}</div>
@@ -199,15 +109,15 @@ export const StatusAndVoice: FC = () => {
           <div
             style={{
               fontSize: "11px",
-              padding: "8px",
-              borderRadius: "6px",
-              background: "rgba(255, 255, 255, 0.05)",
+              padding: "var(--gaiben-space-md)",
+              borderRadius: "var(--gaiben-radius-md)",
+              background: "var(--gaiben-bg-surface-subtle)",
               width: "100%",
               minHeight: "48px",
             }}
           >
             {voice?.last_wake_word && (
-              <div style={{ fontSize: "10px", color: "#66bb6a", marginBottom: "2px" }}>
+              <div style={{ fontSize: "10px", color: "var(--gaiben-success)", marginBottom: "2px" }}>
                 Last Wake Word: {voice.last_wake_word}
               </div>
             )}

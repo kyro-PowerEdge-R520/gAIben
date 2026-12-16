@@ -173,3 +173,12 @@ Execute the build in these exact phases. After completing each phase, run linter
   - Exact privacy guarantees and how to verify `llama-server` is bound only to `127.0.0.1`.
 - Add a packaging script (`scripts/package_zip.sh`) that builds the frontend and bundles `plugin.json`, `main.py`, `py_modules/`, `dist/`, and `LICENSE` into a clean release ZIP without including model weights or voice files.
 - Run a final build check (`pnpm run build` + Python syntax/unit tests for `hardware_detect.py`, the permission gate, and the audit logger) and summarize any remaining manual testing steps needed on live SteamOS/Gamescope hardware.
+
+---
+
+## 9. Planned UI Overhaul Architecture (Figma + MCP)
+- **Target Aesthetic:** Floating, translucent, subtly glowing minimal UI modeled after **Ask Siri on macOS**, designed in Figma and integrated via the Figma MCP server once core backend features are battle-tested.
+- **Decoupled Frontend Layers:**
+  - All state, polling, and `@decky/api` RPC orchestration live in headless hooks under `src/hooks/` (`useGaibenStatus`, `usePermissions`, `useModelSetup`, `useAuditLog`, `useSuggestions`).
+  - All visual tokens (colors, borders, radii, blur, spacing) are centralized in `src/styles/tokens.css` so Figma design variables can be dropped in with minimal refactoring.
+- **Beta Testing Workflow:** `scripts/beta_update.sh` + the manual **Update from Git (Beta)** QAM button (`run_beta_update` RPC, never automatic) enable one-step pull/build/install/reload cycles while preserving air-gapped defaults.

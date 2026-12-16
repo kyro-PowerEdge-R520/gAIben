@@ -8,6 +8,7 @@ import {
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
 import { FaRobot } from "react-icons/fa";
+import tokensCss from "./styles/tokens.css";
 import { StatusAndVoice } from "./components/StatusAndVoice";
 import { SuggestionsPanel } from "./components/SuggestionsPanel";
 import { ModelSetupView } from "./components/ModelSetupView";
@@ -41,9 +42,9 @@ const Content: FC = () => {
       style={{
         display: "flex",
         flexDirection: "row",
-        gap: "6px",
+        gap: "var(--gaiben-space-sm)",
         width: "100%",
-        marginBottom: "6px",
+        marginBottom: "var(--gaiben-space-sm)",
       }}
     >
       {tabs.map((tab) => {
@@ -63,12 +64,12 @@ const Content: FC = () => {
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
-              background: isActive ? "#1a9fff" : "rgba(255, 255, 255, 0.08)",
-              color: isActive ? "#ffffff" : "rgba(255, 255, 255, 0.85)",
+              background: isActive ? "var(--gaiben-accent)" : "var(--gaiben-bg-button)",
+              color: isActive ? "var(--gaiben-text-primary)" : "var(--gaiben-text-muted)",
               border: isActive
-                ? "1px solid #66c0f4"
-                : "1px solid rgba(255, 255, 255, 0.12)",
-              borderRadius: "4px",
+                ? "1px solid var(--gaiben-accent-border)"
+                : "1px solid var(--gaiben-border-subtle)",
+              borderRadius: "var(--gaiben-radius-sm)",
             }}
           >
             {tab.label}
@@ -80,6 +81,7 @@ const Content: FC = () => {
 
   return (
     <div>
+      <style>{tokensCss}</style>
       <PanelSection>
         <PanelSectionRow>
           <div style={{ width: "100%", paddingTop: "2px" }}>

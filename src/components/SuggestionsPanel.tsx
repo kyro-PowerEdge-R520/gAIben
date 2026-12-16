@@ -1,82 +1,10 @@
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
 import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
-import { toaster } from "@decky/api";
-import {
-  approveAction,
-  getPendingActions,
-  getSuggestions,
-  PendingAction,
-  proposeAction,
-  rejectAction,
-  SuggestionItem,
-  SuggestionsResponse,
-} from "../api";
+import { useSuggestions } from "../hooks/useSuggestions";
 
 export const SuggestionsPanel: FC = () => {
-  const [data, setData] = useState<SuggestionsResponse | null>(null);
-  const [pending, setPending] = useState<PendingAction[]>([]);
-  const [loading, setLoading] = useState<boolean>(false);
-
-  const refresh = async () => {
-    setLoading(true);
-    try {
-      const [sugRes, pendRes] = await Promise.allSettled([
-        getSuggestions(),
-        getPendingActions(),
-      ]);
-      if (sugRes.status === "fulfilled") {
-        setData(sugRes.value);
-      } else {
-        console.error("Failed to fetch suggestions:", sugRes.reason);
-      }
-      if (pendRes.status === "fulfilled") {
-        setPending(pendRes.value);
-      } else {
-        console.error("Failed to fetch pending actions:", pendRes.reason);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  const handleApply = async (item: SuggestionItem) => {
-    const res = await proposeAction(item.tool_name, item.arguments);
-    if (res.queued) {
-      toaster.toast({
-        title: "gAIben Confirmation Required",
-        body: `Queued: ${item.title}`,
-      });
-    } else if (!res.ok) {
-      toaster.toast({
-        title: "gAIben Action Blocked",
-        body: res.error || String(res.result?.error || "Action failed or permission denied."),
-      });
-    } else {
-      toaster.toast({
-        title: "gAIben Applied",
-        body: item.title,
-      });
-    }
-    await refresh();
-  };
-
-  const handleApprove = async (id: string) => {
-    const res = await approveAction(id);
-    toaster.toast({
-      title: res.ok ? "gAIben Executed" : "gAIben Blocked",
-      body: res.ok ? "Action executed." : res.error || "Permission denied or command failed.",
-    });
-    await refresh();
-  };
-
-  const handleReject = async (id: string) => {
-    await rejectAction(id);
-    await refresh();
-  };
+  const { data, pending, loading, refresh, handleApply, handleApprove, handleReject } =
+    useSuggestions();
 
   return (
     <div>
@@ -86,11 +14,11 @@ export const SuggestionsPanel: FC = () => {
             <div
               key={card.id}
               style={{
-                padding: "8px",
-                marginBottom: "8px",
-                borderRadius: "6px",
-                background: "rgba(255, 183, 77, 0.12)",
-                border: "1px solid rgba(255, 183, 77, 0.35)",
+                padding: "var(--gaiben-space-md)",
+                marginBottom: "var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-warning)",
+                border: "1px solid var(--gaiben-border-warning)",
               }}
             >
               <div style={{ fontSize: "12px", fontWeight: 600 }}>{card.summary}</div>
@@ -124,9 +52,9 @@ export const SuggestionsPanel: FC = () => {
             <div
               style={{
                 fontSize: "12px",
-                padding: "8px",
-                borderRadius: "6px",
-                background: "rgba(255, 255, 255, 0.06)",
+                padding: "var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface)",
                 width: "100%",
               }}
             >
@@ -142,9 +70,9 @@ export const SuggestionsPanel: FC = () => {
             <div
               style={{
                 fontSize: "11px",
-                padding: "8px",
-                borderRadius: "6px",
-                background: "rgba(255, 255, 255, 0.06)",
+                padding: "var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface)",
                 width: "100%",
               }}
             >

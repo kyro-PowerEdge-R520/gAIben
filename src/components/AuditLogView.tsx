@@ -1,12 +1,11 @@
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
 import {
   ButtonItem,
   DropdownItem,
   PanelSection,
   PanelSectionRow,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
-import { AuditEvent, clearAuditLog, getAuditLog } from "../api";
+import { useAuditLog } from "../hooks/useAuditLog";
 
 const CATEGORY_OPTIONS = [
   { data: "all", label: "All Events" },
@@ -29,47 +28,13 @@ function formatTime(ts: number): string {
 
 function statusColor(status: string): string {
   const s = status.toLowerCase();
-  if (s === "denied" || s === "error" || s === "rejected") return "#ef5350";
-  if (s === "pending" || s === "queued") return "#ffb74d";
-  return "#66bb6a";
+  if (s === "denied" || s === "error" || s === "rejected") return "var(--gaiben-danger)";
+  if (s === "pending" || s === "queued") return "var(--gaiben-warning)";
+  return "var(--gaiben-success)";
 }
 
 export const AuditLogView: FC = () => {
-  const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [category, setCategory] = useState<string>("all");
-  const [loading, setLoading] = useState<boolean>(false);
-
-  const loadEvents = async (cat: string = category) => {
-    setLoading(true);
-    try {
-      const data = await getAuditLog(100, cat === "all" ? "" : cat);
-      setEvents(data);
-    } catch (err) {
-      console.error("Failed to fetch audit log:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadEvents(category);
-  }, [category]);
-
-  const handleClear = async () => {
-    try {
-      await clearAuditLog();
-      toaster.toast({
-        title: "gAIben Audit Log",
-        body: "Audit log cleared.",
-      });
-      await loadEvents(category);
-    } catch (err) {
-      toaster.toast({
-        title: "gAIben Error",
-        body: String(err),
-      });
-    }
-  };
+  const { events, category, setCategory, loading, loadEvents, clearEvents } = useAuditLog();
 
   return (
     <PanelSection title="Transparency Audit Log">
@@ -89,7 +54,7 @@ export const AuditLogView: FC = () => {
       </PanelSectionRow>
 
       <PanelSectionRow>
-        <ButtonItem layout="below" onClick={handleClear}>
+        <ButtonItem layout="below" onClick={clearEvents}>
           Clear Audit Log
         </ButtonItem>
       </PanelSectionRow>
@@ -102,7 +67,7 @@ export const AuditLogView: FC = () => {
             width: "100%",
             display: "flex",
             flexDirection: "column",
-            gap: "6px",
+            gap: "var(--gaiben-space-sm)",
           }}
         >
           {events.length === 0 ? (
@@ -114,9 +79,9 @@ export const AuditLogView: FC = () => {
               <div
                 key={ev.id}
                 style={{
-                  padding: "6px 8px",
-                  borderRadius: "6px",
-                  background: "rgba(255, 255, 255, 0.05)",
+                  padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
+                  borderRadius: "var(--gaiben-radius-md)",
+                  background: "var(--gaiben-bg-surface-subtle)",
                   borderLeft: `3px solid ${statusColor(ev.status)}`,
                   fontSize: "11px",
                 }}

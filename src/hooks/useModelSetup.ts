@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useState } from "react";
+import { toaster } from "@decky/api";
+import {
+  BetaUpdateResult,
+  BuildInfo,
+  cancelDownload,
+  getBuildInfo,
+  getHardwareInfo,
+  getLLMStatus,
+  getSetupStatus,
+  HardwareResponse,
+  LLMStatus,
+  runBetaUpdate,
+  selectModel,
+  setGabenPersona,
+  setHardwareMode,
+  SetupStatus,
+  startDownload,
+  startLLMServer,
+  stopLLMServer,
+} from "../api";
+
+export function useModelSetup() {
+  const [hwInfo, setHwInfo] = useState<HardwareResponse | null>(null);
+  const [llmStatus, setLlmStatus] = useState<LLMStatus | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [updating, setUpdating] = useState<boolean>(false);
+  const [confirmUpdate, setConfirmUpdate] = useState<boolean>(false);
+  const [updateResult, setUpdateResult] = useState<BetaUpdateResult | null>(null);
+
+  const refreshAll = useCallback(() => {
+    getHardwareInfo()
+      .then((hw) => setHwInfo(hw))
+      .catch((err) => console.error("Failed to fetch hardware info:", err));
+    getLLMStatus()
+      .then((llm) => setLlmStatus(llm))
+      .catch((err) => console.error("Failed to fetch LLM status:", err));
+    getSetupStatus()
+      .then((setup) => setSetupStatus(setup))
+      .catch((err) => console.error("Failed to fetch setup status:", err));
+    getBuildInfo()
+      .then((info) => setBuildInfo(info))
+      .catch((err) => console.error("Failed to fetch build info:", err));
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
+
+  // Poll setup progress only while an active user-initiated download is running
+  useEffect(() => {
+    if (!setupStatus?.download_progress.running) return;
+    const timer = setInterval(() => {
+      getSetupStatus()
+        .then((s) => setSetupStatus(s))
+        .catch(() => {});
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [setupStatus?.download_progress.running]);
+
+  const handleModeChange = useCallback(
+    async (mode: string) => {
+      setBusy(true);
+      try {
+        const res = await setHardwareMode(mode);
+        if (!res.ok && res.error) {
+          toaster.toast({ title: "gAIben", body: res.error });
+        }
+        refreshAll();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll]
+  );
+
+  const handleModelChange = useCallback(
+    async (modelId: string) => {
+      await selectModel(modelId);
+      refreshAll();
+    },
+    [refreshAll]
+  );
+
+  const handlePersonaToggle = useCallback(
+    async (enabled: boolean) => {
+      await setGabenPersona(enabled);
+      refreshAll();
+    },
+    [refreshAll]
+  );
+
+  const handleStartStop = useCallback(async () => {
+    setBusy(true);
+    try {
+      if (llmStatus?.running) {
+        await stopLLMServer();
+        toaster.toast({ title: "gAIben LLM", body: "llama-server stopped." });
+      } else {
+        const res = await startLLMServer();
+        toaster.toast({
+          title: "gAIben LLM",
+          body: res.ok
+            ? "llama-server started on 127.0.0.1:8080."
+            : res.error || "Could not start llama-server.",
+        });
+      }
+      refreshAll();
+    } finally {
+      setBusy(false);
+    }
+  }, [llmStatus?.running, refreshAll]);
+
+  const handleDownloadRecommended = useCallback(async () => {
+    if (!hwInfo) return;
+    const items = [
+      "bin-llama-server",
+      "bin-whisper-cli",
+      "bin-piper",
+      "stt-whisper-tiny-en",
+      "voice-fallback-onnx",
+      "voice-fallback-json",
+      hwInfo.active_profile.recommended_model_id,
+    ];
+    const res = await startDownload(items);
+    toaster.toast({
+      title: "gAIben Setup",
+      body: res.ok
+        ? `Downloading local runtime & ${hwInfo.active_profile.label} model...`
+        : res.error || "Download failed to start.",
+    });
+    refreshAll();
+  }, [hwInfo, refreshAll]);
+
+  const handleCancelDownload = useCallback(async () => {
+    await cancelDownload();
+    refreshAll();
+  }, [refreshAll]);
+
+  const handleBetaUpdate = useCallback(async () => {
+    if (!confirmUpdate) {
+      setConfirmUpdate(true);
+      setUpdateResult(null);
+      return;
+    }
+    setConfirmUpdate(false);
+    setUpdating(true);
+    setUpdateResult(null);
+    try {
+      const res = await runBetaUpdate();
+      setUpdateResult(res);
+      toaster.toast({
+        title: res.ok ? "gAIben Beta Updated" : "gAIben Beta Update Failed",
+        body: res.ok
+          ? `Updated to commit ${res.commit || "latest"}.`
+          : res.error || "Update failed. Check terminal output.",
+      });
+      refreshAll();
+    } catch (err) {
+      setUpdateResult({ ok: false, error: String(err) });
+    } finally {
+      setUpdating(false);
+    }
+  }, [confirmUpdate, refreshAll]);
+
+  const cancelBetaUpdateConfirm = useCallback(() => {
+    setConfirmUpdate(false);
+  }, []);
+
+  return {
+    hwInfo,
+    llmStatus,
+    setupStatus,
+    buildInfo,
+    busy,
+    updating,
+    confirmUpdate,
+    updateResult,
+    refreshAll,
+    handleModeChange,
+    handleModelChange,
+    handlePersonaToggle,
+    handleStartStop,
+    handleDownloadRecommended,
+    handleCancelDownload,
+    handleBetaUpdate,
+    cancelBetaUpdateConfirm,
+  };
+}

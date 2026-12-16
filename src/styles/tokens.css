@@ -1,0 +1,40 @@
+/*
+ * gAIben Design Tokens
+ *
+ * Centralized CSS variables intended for drop-in replacement by Figma MCP
+ * design variables during the planned "Ask Siri on macOS" UI overhaul
+ * (floating, translucent glass surfaces, subtle ambient glow, minimal chrome).
+ */
+:root {
+  /* Surfaces */
+  --gaiben-bg-surface: rgba(255, 255, 255, 0.06);
+  --gaiben-bg-surface-subtle: rgba(255, 255, 255, 0.05);
+  --gaiben-bg-button: rgba(255, 255, 255, 0.08);
+  --gaiben-bg-warning: rgba(255, 183, 77, 0.12);
+  --gaiben-bg-warning-strong: rgba(255, 152, 0, 0.14);
+
+  /* Borders */
+  --gaiben-border-subtle: rgba(255, 255, 255, 0.12);
+  --gaiben-border-warning: rgba(255, 183, 77, 0.38);
+
+  /* Accent & semantic colors */
+  --gaiben-accent: #1a9fff;
+  --gaiben-accent-border: #66c0f4;
+  --gaiben-accent-glow: rgba(26, 159, 255, 0.35);
+  --gaiben-text-primary: #ffffff;
+  --gaiben-text-muted: rgba(255, 255, 255, 0.85);
+  --gaiben-success: #66bb6a;
+  --gaiben-warning: #ffb74d;
+  --gaiben-danger: #ef5350;
+
+  /* Radii & glass blur (ready for Siri-style floating panels) */
+  --gaiben-radius-sm: 4px;
+  --gaiben-radius-md: 6px;
+  --gaiben-radius-lg: 14px;
+  --gaiben-blur: 18px;
+
+  /* Spacing */
+  --gaiben-space-xs: 4px;
+  --gaiben-space-sm: 6px;
+  --gaiben-space-md: 8px;
+}

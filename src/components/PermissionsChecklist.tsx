@@ -1,12 +1,7 @@
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
 import { PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { toaster } from "@decky/api";
-import {
-  getPermissions,
-  PermissionKey,
-  PermissionsMap,
-  setPermission,
-} from "../api";
+import { PermissionKey } from "../api";
+import { usePermissions } from "../hooks/usePermissions";
 
 interface PermissionMeta {
   key: PermissionKey;
@@ -75,42 +70,7 @@ const PERMISSION_ITEMS: PermissionMeta[] = [
 ];
 
 export const PermissionsChecklist: FC = () => {
-  const [perms, setPerms] = useState<PermissionsMap | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-
-  const loadPermissions = async () => {
-    try {
-      const data = await getPermissions();
-      setPerms(data);
-    } catch (err) {
-      console.error("Failed to load permissions:", err);
-    }
-  };
-
-  useEffect(() => {
-    loadPermissions();
-  }, []);
-
-  const handleToggle = async (key: PermissionKey, value: boolean) => {
-    setBusyKey(key);
-    try {
-      const res = await setPermission(key, value);
-      setPerms(res.permissions);
-      if (!res.ok && res.error) {
-        toaster.toast({
-          title: "gAIben Permission Gate",
-          body: res.error,
-        });
-      }
-    } catch (err) {
-      toaster.toast({
-        title: "gAIben Error",
-        body: String(err),
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  const { perms, busyKey, togglePermission } = usePermissions();
 
   if (!perms) {
     return (
@@ -129,9 +89,9 @@ export const PermissionsChecklist: FC = () => {
           style={{
             fontSize: "12px",
             opacity: 0.85,
-            padding: "6px 8px",
-            borderRadius: "6px",
-            background: "rgba(255, 255, 255, 0.06)",
+            padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
+            borderRadius: "var(--gaiben-radius-md)",
+            background: "var(--gaiben-bg-surface)",
           }}
         >
           Every capability defaults to OFF and is enforced in Python before any command, audio
@@ -152,7 +112,7 @@ export const PermissionsChecklist: FC = () => {
                 description={item.description}
                 checked={Boolean(perms[item.key])}
                 disabled={disabled}
-                onChange={(val) => handleToggle(item.key, val)}
+                onChange={(val) => togglePermission(item.key, val)}
               />
             </PanelSectionRow>
             {item.warning && (
@@ -160,13 +120,13 @@ export const PermissionsChecklist: FC = () => {
                 <div
                   style={{
                     fontSize: "11px",
-                    color: "#ffb74d",
-                    background: "rgba(255, 152, 0, 0.14)",
-                    border: "1px solid rgba(255, 152, 0, 0.4)",
-                    borderRadius: "6px",
-                    padding: "6px 8px",
+                    color: "var(--gaiben-warning)",
+                    background: "var(--gaiben-bg-warning-strong)",
+                    border: "1px solid var(--gaiben-border-warning)",
+                    borderRadius: "var(--gaiben-radius-md)",
+                    padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
                     marginTop: "-4px",
-                    marginBottom: "6px",
+                    marginBottom: "var(--gaiben-space-sm)",
                   }}
                 >
                   {item.warning}

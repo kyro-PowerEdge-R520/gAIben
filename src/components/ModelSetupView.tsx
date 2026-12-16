@@ -1,4 +1,4 @@
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
 import {
   ButtonItem,
   DropdownItem,
@@ -7,22 +7,7 @@ import {
   ProgressBarWithInfo,
   ToggleField,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
-import {
-  cancelDownload,
-  getHardwareInfo,
-  getLLMStatus,
-  getSetupStatus,
-  HardwareResponse,
-  LLMStatus,
-  selectModel,
-  setGabenPersona,
-  setHardwareMode,
-  SetupStatus,
-  startDownload,
-  startLLMServer,
-  stopLLMServer,
-} from "../api";
+import { useModelSetup } from "../hooks/useModelSetup";
 
 const MODE_OPTIONS = [
   { data: "auto", label: "Auto (Detect Hardware)" },
@@ -33,112 +18,24 @@ const MODE_OPTIONS = [
 ];
 
 export const ModelSetupView: FC = () => {
-  const [hwInfo, setHwInfo] = useState<HardwareResponse | null>(null);
-  const [llmStatus, setLlmStatus] = useState<LLMStatus | null>(null);
-  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
-  const [busy, setBusy] = useState<boolean>(false);
-
-  const refreshAll = () => {
-    getHardwareInfo()
-      .then((hw) => setHwInfo(hw))
-      .catch((err) => console.error("Failed to fetch hardware info:", err));
-    getLLMStatus()
-      .then((llm) => setLlmStatus(llm))
-      .catch((err) => console.error("Failed to fetch LLM status:", err));
-    getSetupStatus()
-      .then((setup) => setSetupStatus(setup))
-      .catch((err) => console.error("Failed to fetch setup status:", err));
-  };
-
-  useEffect(() => {
-    refreshAll();
-  }, []);
-
-  // Poll setup progress only while an active user-initiated download is running
-  useEffect(() => {
-    if (!setupStatus?.download_progress.running) return;
-    const timer = setInterval(async () => {
-      try {
-        const s = await getSetupStatus();
-        setSetupStatus(s);
-      } catch {
-        // ignore transient poll error
-      }
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [setupStatus?.download_progress.running]);
-
-  const handleModeChange = async (mode: string) => {
-    setBusy(true);
-    try {
-      const res = await setHardwareMode(mode);
-      if (!res.ok && res.error) {
-        toaster.toast({ title: "gAIben", body: res.error });
-      }
-      await refreshAll();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleModelChange = async (modelId: string) => {
-    await selectModel(modelId);
-    await refreshAll();
-  };
-
-  const handlePersonaToggle = async (enabled: boolean) => {
-    await setGabenPersona(enabled);
-    await refreshAll();
-  };
-
-  const handleStartStop = async () => {
-    setBusy(true);
-    try {
-      if (llmStatus?.running) {
-        await stopLLMServer();
-        toaster.toast({ title: "gAIben LLM", body: "llama-server stopped." });
-      } else {
-        const res = await startLLMServer();
-        if (!res.ok) {
-          toaster.toast({
-            title: "gAIben LLM",
-            body: res.error || "Could not start llama-server.",
-          });
-        } else {
-          toaster.toast({
-            title: "gAIben LLM",
-            body: "llama-server started on 127.0.0.1:8080.",
-          });
-        }
-      }
-      await refreshAll();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDownloadRecommended = async () => {
-    if (!hwInfo) return;
-    const items = [
-      "bin-llama-server",
-      "bin-whisper-cli",
-      "bin-piper",
-      "stt-whisper-tiny-en",
-      "voice-fallback-onnx",
-      "voice-fallback-json",
-      hwInfo.active_profile.recommended_model_id,
-    ];
-    const res = await startDownload(items);
-    if (!res.ok) {
-      toaster.toast({ title: "gAIben Setup", body: res.error || "Download failed to start." });
-    } else {
-      toaster.toast({
-        title: "gAIben Setup",
-        body: `Downloading local runtime & ${hwInfo.active_profile.label} model...`,
-      });
-    }
-    await refreshAll();
-  };
+  const {
+    hwInfo,
+    llmStatus,
+    setupStatus,
+    buildInfo,
+    busy,
+    updating,
+    confirmUpdate,
+    updateResult,
+    handleModeChange,
+    handleModelChange,
+    handlePersonaToggle,
+    handleStartStop,
+    handleDownloadRecommended,
+    handleCancelDownload,
+    handleBetaUpdate,
+    cancelBetaUpdateConfirm,
+  } = useModelSetup();
 
   const modelOptions = (setupStatus?.models || []).map((m) => ({
     data: m.id,
@@ -158,9 +55,9 @@ export const ModelSetupView: FC = () => {
             <div
               style={{
                 fontSize: "12px",
-                padding: "8px",
-                borderRadius: "6px",
-                background: "rgba(255, 255, 255, 0.06)",
+                padding: "var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface)",
                 width: "100%",
               }}
             >
@@ -172,7 +69,7 @@ export const ModelSetupView: FC = () => {
                   : "Unified APU Memory"}{" "}
                 • {hwInfo.hardware.cpu_threads} threads
               </div>
-              <div style={{ marginTop: "4px", fontSize: "11px", color: "#66bb6a" }}>
+              <div style={{ marginTop: "4px", fontSize: "11px", color: "var(--gaiben-success)" }}>
                 Active: {hwInfo.active_profile.label} ({hwInfo.active_profile.subtitle})
               </div>
               <div style={{ fontSize: "11px", opacity: 0.75 }}>
@@ -200,7 +97,11 @@ export const ModelSetupView: FC = () => {
         <PanelSectionRow>
           <div style={{ fontSize: "12px", width: "100%" }}>
             Status:{" "}
-            <strong style={{ color: llmStatus?.running ? "#66bb6a" : "#ffb74d" }}>
+            <strong
+              style={{
+                color: llmStatus?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)",
+              }}
+            >
               {llmStatus?.running
                 ? llmStatus.healthy
                   ? "Running & Healthy"
@@ -247,7 +148,9 @@ export const ModelSetupView: FC = () => {
                   Custom GabeN Voice:{" "}
                   <strong
                     style={{
-                      color: setupStatus.gaben_voice.detected ? "#66bb6a" : "#ffb74d",
+                      color: setupStatus.gaben_voice.detected
+                        ? "var(--gaiben-success)"
+                        : "var(--gaiben-warning)",
                     }}
                   >
                     {setupStatus.gaben_voice.detected
@@ -283,13 +186,15 @@ export const ModelSetupView: FC = () => {
 
         {dl?.error && !dl.running && (
           <PanelSectionRow>
-            <div style={{ fontSize: "11px", color: "#ef5350" }}>Download error: {dl.error}</div>
+            <div style={{ fontSize: "11px", color: "var(--gaiben-danger)" }}>
+              Download error: {dl.error}
+            </div>
           </PanelSectionRow>
         )}
 
         <PanelSectionRow>
           {dl?.running ? (
-            <ButtonItem layout="below" onClick={() => cancelDownload().then(refreshAll)}>
+            <ButtonItem layout="below" onClick={handleCancelDownload}>
               Cancel Download
             </ButtonItem>
           ) : (
@@ -297,6 +202,62 @@ export const ModelSetupView: FC = () => {
               Download Local Runtime & Recommended Model
             </ButtonItem>
           )}
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Beta Updates & Build Info">
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={updating}
+            description={
+              confirmUpdate
+                ? "Click again to confirm pulling latest commits from Git, rebuilding, and restarting Decky."
+                : "Manual only — gAIben never checks for updates in the background."
+            }
+            onClick={handleBetaUpdate}
+          >
+            {updating
+              ? "Updating from Git..."
+              : confirmUpdate
+              ? "Confirm Update from Git (Beta)"
+              : "Update from Git (Beta)"}
+          </ButtonItem>
+        </PanelSectionRow>
+
+        {confirmUpdate && !updating && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={cancelBetaUpdateConfirm}>
+              Cancel Update
+            </ButtonItem>
+          </PanelSectionRow>
+        )}
+
+        {updateResult && (
+          <PanelSectionRow>
+            <div
+              style={{
+                fontSize: "11px",
+                padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface-subtle)",
+                color: updateResult.ok ? "var(--gaiben-success)" : "var(--gaiben-danger)",
+                width: "100%",
+                wordBreak: "break-word",
+              }}
+            >
+              {updateResult.ok
+                ? `Updated cleanly to commit ${updateResult.commit || "latest"}.`
+                : `Update error: ${updateResult.error || "Unknown error"}`}
+            </div>
+          </PanelSectionRow>
+        )}
+
+        <PanelSectionRow>
+          <div style={{ fontSize: "11px", opacity: 0.7, width: "100%" }}>
+            Installed build: <strong>v{buildInfo?.version || "0.1.0"}</strong> (commit{" "}
+            <code>{buildInfo?.commit || "unknown"}</code>)
+          </div>
         </PanelSectionRow>
       </PanelSection>
     </div>

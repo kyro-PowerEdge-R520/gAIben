@@ -245,6 +245,20 @@ export const sendTextPrompt = callable<
   { ok: boolean; error?: string; reply?: string; pending_actions?: PendingAction[] }
 >("send_text_prompt");
 
+export interface BuildInfo {
+  version: string;
+  commit: string;
+  repo_dir: string;
+  built_at?: number;
+}
+
+export interface BetaUpdateResult {
+  ok: boolean;
+  commit?: string;
+  output?: string;
+  error?: string;
+}
+
 // Phase 4 RPCs
 export const getVoiceStatus = callable<[], VoiceStatus>("get_voice_status");
 export const setWakeWord = callable<
@@ -259,3 +273,7 @@ export const testGabenVoice = callable<
   [],
   { ok: boolean; denied?: boolean; error?: string; voice?: string }
 >("test_gaben_voice");
+
+// Beta Build & Updater RPCs
+export const getBuildInfo = callable<[], BuildInfo>("get_build_info");
+export const runBetaUpdate = callable<[], BetaUpdateResult>("run_beta_update");

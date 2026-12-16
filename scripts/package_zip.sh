@@ -23,6 +23,18 @@ cp "$ROOT_DIR/LICENSE" "$STAGE_DIR/"
 cp -R "$ROOT_DIR/dist" "$STAGE_DIR/dist"
 cp -R "$ROOT_DIR/py_modules" "$STAGE_DIR/py_modules"
 
+COMMIT_SHORT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+python3 - "$STAGE_DIR/build_info.json" "$VERSION" "$COMMIT_SHORT" "$ROOT_DIR" <<'EOF'
+import json, sys, time
+out_path, version, commit, repo_dir = sys.argv[1:5]
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(
+        {"version": version, "commit": commit, "repo_dir": repo_dir, "built_at": int(time.time())},
+        f,
+        indent=2,
+    )
+EOF
+
 # Strip any Python bytecode caches, model weights, or voice files if accidentally present
 find "$STAGE_DIR" -name "__pycache__" -type d -exec rm -rf {} +
 find "$STAGE_DIR" -name "*.pyc" -delete

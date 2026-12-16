@@ -99,6 +99,20 @@ pnpm install
 
 This builds `dist/` via `pnpm run build` and writes a clean release archive to `build/gAIben-v0.1.0.zip` containing `plugin.json`, `package.json`, `main.py`, `py_modules/`, `dist/`, and `LICENSE` (excluding `node_modules`, model weights, voice files, and caches).
 
+## One-Command Beta Updates
+
+To pull the latest commits, rebuild, reinstall into Decky Loader, and restart `plugin_loader` in one step on your Linux PC:
+
+```bash
+./scripts/beta_update.sh
+```
+
+You can also trigger this manually from **Model Setup → Update from Git (Beta)** in the QAM (with a confirmation step; gAIben never checks for updates automatically in the background).
+
+## UI Roadmap (Figma + MCP)
+
+The current QAM uses a clean `@decky/ui` layout for beta testing, with all state/RPC logic decoupled into headless hooks (`src/hooks/`) and design tokens centralized in `src/styles/tokens.css`. This prepares the codebase for a planned **Ask Siri on macOS**-inspired floating, translucent, glowing UI designed in Figma and integrated via the Figma MCP server.
+
 ## Running Unit Tests
 
 ```bash

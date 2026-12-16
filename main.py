@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 from dataclasses import asdict
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import decky
 
@@ -381,3 +382,135 @@ class Plugin:
             return await asyncio.to_thread(self.tts.test_voice)
         except PermissionDeniedError as exc:
             return {"ok": False, "denied": True, "error": str(exc)}
+
+    # ------------------------------------------------------------------
+    # Beta Build Info & Manual On-Demand Git Updater
+    # ------------------------------------------------------------------
+
+    def _read_build_info_sync(self) -> Dict[str, Any]:
+        plugin_dir = getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__)))
+        info: Dict[str, Any] = {
+            "version": getattr(decky, "DECKY_PLUGIN_VERSION", "0.1.0"),
+            "commit": "unknown",
+            "repo_dir": "",
+        }
+        build_info_path = os.path.join(plugin_dir, "build_info.json")
+        if os.path.isfile(build_info_path):
+            try:
+                with open(build_info_path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    info.update({k: v for k, v in raw.items() if v is not None})
+            except (OSError, json.JSONDecodeError):
+                pass
+
+        # Fallback: locate local git checkout if repo_dir not stamped or missing
+        candidates: List[str] = []
+        if info.get("repo_dir"):
+            candidates.append(str(info["repo_dir"]))
+        user_home = getattr(decky, "DECKY_USER_HOME", os.path.expanduser("~"))
+        candidates.extend([os.path.join(user_home, "gAIben"), plugin_dir])
+
+        resolved_repo: Optional[str] = None
+        for cand in candidates:
+            if os.path.isfile(os.path.join(cand, "scripts", "beta_update.sh")) and os.path.isdir(
+                os.path.join(cand, ".git")
+            ):
+                resolved_repo = cand
+                break
+
+        if resolved_repo:
+            info["repo_dir"] = resolved_repo
+            if info["commit"] == "unknown":
+                try:
+                    res = subprocess.run(
+                        ["git", "-C", resolved_repo, "rev-parse", "--short", "HEAD"],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                        shell=False,
+                    )
+                    if res.returncode == 0 and res.stdout.strip():
+                        info["commit"] = res.stdout.strip()
+                except (OSError, subprocess.SubprocessError):
+                    pass
+
+        return info
+
+    async def get_build_info(self) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        return await asyncio.to_thread(self._read_build_info_sync)
+
+    async def run_beta_update(self) -> Dict[str, Any]:
+        """Explicit user-triggered beta update via scripts/beta_update.sh (never runs automatically)."""
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+
+        info = await asyncio.to_thread(self._read_build_info_sync)
+        repo_dir = info.get("repo_dir") or ""
+        script_path = os.path.join(repo_dir, "scripts", "beta_update.sh") if repo_dir else ""
+
+        if not script_path or not os.path.isfile(script_path):
+            msg = "Local gAIben git repo not found. Run ~/gAIben/scripts/beta_update.sh from a terminal."
+            self.audit.log_event(
+                category="system",
+                action="beta_update",
+                status="error",
+                details={"error": msg},
+            )
+            return {"ok": False, "error": msg}
+
+        self.audit.log_event(
+            category="system",
+            action="beta_update_started",
+            status="ok",
+            command=["bash", script_path],
+            details={"previous_commit": info.get("commit", "unknown")},
+        )
+
+        def _exec_update() -> Dict[str, Any]:
+            try:
+                res = subprocess.run(
+                    ["bash", script_path],
+                    cwd=repo_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=False,
+                    shell=False,
+                )
+                commit_res = subprocess.run(
+                    ["git", "-C", repo_dir, "rev-parse", "--short", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    check=False,
+                    shell=False,
+                )
+                new_commit = commit_res.stdout.strip() if commit_res.returncode == 0 else info.get("commit", "unknown")
+                output = (res.stdout or "").strip()
+                err = (res.stderr or "").strip()
+                ok = res.returncode == 0
+                return {
+                    "ok": ok,
+                    "commit": new_commit,
+                    "output": output[-500:] if output else "",
+                    "error": err[-300:] if not ok else "",
+                }
+            except (OSError, subprocess.SubprocessError) as exc:
+                return {"ok": False, "commit": info.get("commit", "unknown"), "error": str(exc)}
+
+        result = await asyncio.to_thread(_exec_update)
+        self.audit.log_event(
+            category="system",
+            action="beta_update_finished",
+            status="ok" if result.get("ok") else "error",
+            command=["bash", script_path],
+            details={
+                "commit": result.get("commit"),
+                "error": result.get("error", ""),
+            },
+        )
+        return result
