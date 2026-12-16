@@ -12,6 +12,7 @@ import {
   PendingAction,
   PermissionsMap,
   rejectAction,
+  sendTextPrompt,
   setWakeWord,
   testGabenVoice,
   triggerPushToTalk,
@@ -26,6 +27,7 @@ export function useGaibenStatus() {
   const [pending, setPending] = useState<PendingAction[]>([]);
   const [pttBusy, setPttBusy] = useState<boolean>(false);
   const [ttsBusy, setTtsBusy] = useState<boolean>(false);
+  const [promptBusy, setPromptBusy] = useState<boolean>(false);
 
   const refresh = useCallback(() => {
     getHardwareInfo()
@@ -116,6 +118,35 @@ export function useGaibenStatus() {
     [refresh]
   );
 
+  const handleSendTextPrompt = useCallback(
+    async (text: string) => {
+      const cleaned = text.trim();
+      if (!cleaned) return false;
+      setPromptBusy(true);
+      try {
+        const res = await sendTextPrompt(cleaned);
+        if (!res.ok) {
+          toaster.toast({
+            title: "gAIben",
+            body: res.error || "Prompt failed.",
+          });
+          return false;
+        }
+        if (res.pending_actions) {
+          setPending(res.pending_actions);
+        }
+        refresh();
+        return true;
+      } catch (err) {
+        toaster.toast({ title: "gAIben Error", body: String(err) });
+        return false;
+      } finally {
+        setPromptBusy(false);
+      }
+    },
+    [refresh]
+  );
+
   return {
     hwInfo,
     llm,
@@ -124,8 +155,10 @@ export function useGaibenStatus() {
     pending,
     pttBusy,
     ttsBusy,
+    promptBusy,
     refresh,
     handlePTT,
+    handleSendTextPrompt,
     handleTestVoice,
     handleWakeWordToggle,
     handleApprove,

@@ -71,7 +71,7 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         relative_path="bin/ollama",
         size_mb=170,
     ),
-    # Piper TTS (resolved dynamically via GitHub Releases API)
+    # Piper TTS (resolved dynamically via GitHub Releases API; extracts intact to runtime_dir/piper/)
     DownloadableArtifact(
         id="bin-piper",
         name="Piper TTS (linux x86_64)",
@@ -79,7 +79,7 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         tier="all",
         github_repo="rhasspy/piper",
         asset_pattern=r"^piper_linux_x86_64\.tar\.gz$",
-        relative_path="bin/piper/piper",
+        relative_path="piper/piper",
         size_mb=24,
     ),
     # Whisper.cpp CLI (resolved dynamically via GitHub Releases API; optional if upstream has no linux x64 zip)
@@ -271,14 +271,38 @@ class SetupManager:
         self._ensure_ollama_running = cb
 
     def find_binary(self, name: str) -> Optional[str]:
-        """Locate a binary inside system PATH or runtime_dir/bin."""
+        """Locate a binary inside system PATH or plugin runtime directories."""
         if name == "ollama":
             path, _ = detect_ollama_binary(self._runtime_dir)
             return path
+
+        if name == "whisper-cli":
+            # Check system PATH first (whisper-cli, whisper-cpp), then plugin-local bin/
+            for sys_name in ("whisper-cli", "whisper-cpp"):
+                found = shutil.which(sys_name)
+                if found:
+                    return found
+            for local_name in ("whisper-cli", "whisper-cpp", "main"):
+                cand = os.path.join(self.bin_dir, local_name)
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    return cand
+            return None
+
+        if name == "piper":
+            # Prefer plugin-local intact piper/ bundle (with shared libs + espeak-ng-data), then system PATH
+            candidates = [
+                os.path.join(self._runtime_dir, "piper", "piper"),
+                os.path.join(self.bin_dir, "piper", "piper"),
+                os.path.join(self.bin_dir, "piper"),
+            ]
+            for path in candidates:
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
+            return shutil.which("piper")
+
         candidates = [
             os.path.join(self.bin_dir, name),
             os.path.join(self.bin_dir, name, name),
-            os.path.join(self.bin_dir, "piper", name),
         ]
         for path in candidates:
             if os.path.isfile(path) and os.access(path, os.X_OK):
@@ -539,26 +563,29 @@ class SetupManager:
                         self._progress["status_message"] = "Download cancelled by user."
                     break
 
+                installed = True
                 if item.category == "ollama_runtime":
                     self._install_ollama_if_needed(item)
                 elif item.category == "ollama_model":
                     self._pull_ollama_model(item)
                 elif item.category == "github_binary":
-                    self._download_github_binary(item)
+                    installed = self._download_github_binary(item)
                 else:
                     dest_path = os.path.join(self._runtime_dir, item.relative_path)
                     if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
                         with self._lock:
                             self._progress["skipped_items"].append(item.id)
+                        installed = False
                     else:
                         self._download_url_to_path(item, item.url)
 
-                installed_labels.append(item.id)
-                with self._lock:
-                    self._progress["completed_items"].append(item.id)
+                if installed:
+                    installed_labels.append(item.id)
+                    with self._lock:
+                        self._progress["completed_items"].append(item.id)
 
             if not self._cancel_event.is_set():
-                summary = ", ".join(installed_labels) if installed_labels else "all components verified"
+                summary = ", ".join(installed_labels) if installed_labels else "all components already installed"
                 with self._lock:
                     self._progress["percent"] = 100.0
                     self._progress["status_message"] = f"Setup complete: {summary}"
@@ -665,23 +692,42 @@ class SetupManager:
             command=cmd,
         )
 
-    def _download_github_binary(self, item: DownloadableArtifact) -> None:
-        if self.find_binary(os.path.basename(item.relative_path)):
-            return
+    def _download_github_binary(self, item: DownloadableArtifact) -> bool:
+        bin_name = os.path.basename(item.relative_path)
+        if item.id == "bin-piper":
+            # Only treat piper as installed if intact bundle (with espeak-ng-data) or system piper exists
+            existing = self.find_binary("piper")
+            if existing:
+                piper_dir = os.path.dirname(os.path.abspath(existing))
+                if os.path.isdir(os.path.join(piper_dir, "espeak-ng-data")) or not existing.startswith(
+                    self._runtime_dir
+                ):
+                    with self._lock:
+                        self._progress["skipped_items"].append(item.id)
+                    return False
+        elif self.find_binary(bin_name):
+            with self._lock:
+                self._progress["skipped_items"].append(item.id)
+            return False
+
         url = self._resolve_github_asset_url(item.github_repo, item.asset_pattern, component_id=item.id)
         if not url:
             if item.optional_binary:
+                with self._lock:
+                    self._progress["skipped_items"].append(f"{item.id} (install via yay -S whisper.cpp)")
                 self._audit.log_event(
                     category="system",
                     action=f"skipped_optional:{item.id}",
                     status="ok",
                     details={"reason": f"No Linux x86_64 release asset found in {item.github_repo}"},
                 )
-                return
+                return False
             raise RuntimeError(
                 f"Download error ({item.id}): No Linux x86_64 release asset found in {item.github_repo}."
             )
-        self._download_url_to_path(item, url)
+        extract_root = self._runtime_dir if item.id == "bin-piper" else None
+        self._download_url_to_path(item, url, extract_root=extract_root)
+        return True
 
     def _download_url_to_path(
         self,

@@ -291,7 +291,10 @@ class VoicePipeline:
         if not shutil.which("pw-record"):
             return {"ok": False, "error": "pw-record (PipeWire) not found on this system."}
         if not self._setup.find_binary("whisper-cli"):
-            return {"ok": False, "error": "whisper-cli not installed. Download it in Model Setup."}
+            return {
+                "ok": False,
+                "error": "whisper-cli not installed. On Arch/CachyOS run: yay -S whisper.cpp",
+            }
 
         with self._lock:
             if self._recording:

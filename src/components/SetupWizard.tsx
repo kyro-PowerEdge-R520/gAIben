@@ -4,13 +4,13 @@ import {
   DropdownItem,
   PanelSection,
   PanelSectionRow,
-  ProgressBarWithInfo,
   TextField,
   ToggleField,
 } from "@decky/ui";
 import { completeSetup, PermissionKey } from "../api";
 import { useModelSetup } from "../hooks/useModelSetup";
 import { usePermissions } from "../hooks/usePermissions";
+import { DownloadProgressBar } from "./DownloadProgressBar";
 
 interface SetupWizardProps {
   onComplete: () => void;
@@ -276,11 +276,7 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
 
             {dl?.running && (
               <PanelSectionRow>
-                <ProgressBarWithInfo
-                  nProgress={dl.percent}
-                  sOperationText={`Downloading ${dl.current_item}`}
-                  sTimeRemaining={`${Math.round(dl.bytes_downloaded / (1024 * 1024))} MB`}
-                />
+                <DownloadProgressBar progress={dl} />
               </PanelSectionRow>
             )}
 
@@ -323,11 +319,7 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
 
             {dl?.running && (
               <PanelSectionRow>
-                <ProgressBarWithInfo
-                  nProgress={dl.percent}
-                  sOperationText={`Downloading ${dl.current_item}`}
-                  sTimeRemaining={`${Math.round(dl.bytes_downloaded / (1024 * 1024))} MB`}
-                />
+                <DownloadProgressBar progress={dl} />
               </PanelSectionRow>
             )}
 

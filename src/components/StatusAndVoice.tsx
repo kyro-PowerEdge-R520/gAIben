@@ -1,5 +1,5 @@
-import { FC } from "react";
-import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { FC, useState } from "react";
+import { ButtonItem, PanelSection, PanelSectionRow, TextField, ToggleField } from "@decky/ui";
 import { useGaibenStatus } from "../hooks/useGaibenStatus";
 
 const WAKE_WORD_LIST = [
@@ -20,12 +20,23 @@ export const StatusAndVoice: FC = () => {
     pending,
     pttBusy,
     ttsBusy,
+    promptBusy,
     handlePTT,
+    handleSendTextPrompt,
     handleTestVoice,
     handleWakeWordToggle,
     handleApprove,
     handleReject,
   } = useGaibenStatus();
+
+  const [promptDraft, setPromptDraft] = useState<string>("");
+
+  const onSubmitPrompt = async () => {
+    const ok = await handleSendTextPrompt(promptDraft);
+    if (ok) {
+      setPromptDraft("");
+    }
+  };
 
   return (
     <div>
@@ -97,6 +108,25 @@ export const StatusAndVoice: FC = () => {
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={handlePTT} disabled={pttBusy}>
             {pttBusy ? "Listening (Local Mic)..." : "Push-to-Talk (Speak Command)"}
+          </ButtonItem>
+        </PanelSectionRow>
+
+        <PanelSectionRow>
+          <TextField
+            label="Quick Text Command"
+            value={promptDraft}
+            onChange={(e) => setPromptDraft(e.target.value)}
+            description="Test chat, gAIben persona, or tool calling without a mic."
+          />
+        </PanelSectionRow>
+
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={onSubmitPrompt}
+            disabled={promptBusy || !promptDraft.trim()}
+          >
+            {promptBusy ? "Thinking..." : "Send to gAIben"}
           </ButtonItem>
         </PanelSectionRow>
 

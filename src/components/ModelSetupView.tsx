@@ -4,11 +4,11 @@ import {
   DropdownItem,
   PanelSection,
   PanelSectionRow,
-  ProgressBarWithInfo,
   TextField,
   ToggleField,
 } from "@decky/ui";
 import { useModelSetup } from "../hooks/useModelSetup";
+import { DownloadProgressBar } from "./DownloadProgressBar";
 
 const PROVIDER_OPTIONS = [
   { data: "ollama", label: "Local (Ollama — 127.0.0.1:11434)" },
@@ -320,10 +320,19 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
             <PanelSectionRow>
               <div style={{ fontSize: "11px", width: "100%", opacity: 0.85 }}>
                 Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
-                whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Optional"}) • piper (
+                whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Missing"}) • piper (
                 {setupStatus.binaries.piper ? "OK" : "Missing"})
               </div>
             </PanelSectionRow>
+
+            {!setupStatus.binaries.whisper_cli && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "10px", opacity: 0.75, width: "100%" }}>
+                  Local Mic STT: Install <code>whisper-cli</code> on Arch/CachyOS with{" "}
+                  <code>yay -S whisper.cpp</code>.
+                </div>
+              </PanelSectionRow>
+            )}
 
             {!setupStatus.binaries.ollama && (
               <PanelSectionRow>
@@ -338,11 +347,7 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
 
         {dl?.running && (
           <PanelSectionRow>
-            <ProgressBarWithInfo
-              nProgress={dl.percent}
-              sOperationText={`Downloading ${dl.current_item}`}
-              sTimeRemaining={`${Math.round(dl.bytes_downloaded / (1024 * 1024))} MB`}
-            />
+            <DownloadProgressBar progress={dl} />
           </PanelSectionRow>
         )}
 

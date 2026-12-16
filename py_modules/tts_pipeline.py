@@ -151,6 +151,11 @@ class TTSPipeline:
         with self._speak_lock:
             fd, wav_path = tempfile.mkstemp(prefix="gaiben_tts_", suffix=".wav")
             os.close(fd)
+            piper_dir = os.path.dirname(os.path.abspath(piper_bin))
+            piper_env = clean_subprocess_env()
+            prev_ld = piper_env.get("LD_LIBRARY_PATH", "")
+            piper_env["LD_LIBRARY_PATH"] = f"{piper_dir}:{prev_ld}" if prev_ld else piper_dir
+
             piper_cmd = [
                 piper_bin,
                 "--model",
@@ -160,6 +165,10 @@ class TTSPipeline:
                 "--output_file",
                 wav_path,
             ]
+            espeak_dir = os.path.join(piper_dir, "espeak-ng-data")
+            if os.path.isdir(espeak_dir):
+                piper_cmd.extend(["--espeak_data", espeak_dir])
+
             play_cmd = [pw_play, wav_path]
             try:
                 synth = subprocess.run(
@@ -170,18 +179,33 @@ class TTSPipeline:
                     timeout=20,
                     check=False,
                     shell=False,
-                    env=clean_subprocess_env(),
+                    cwd=piper_dir,
+                    env=piper_env,
                 )
                 if synth.returncode != 0:
+                    full_stderr = (synth.stderr or "").strip()
+                    # Strip leading timestamp prefixes like "[2026-12-16 18:32:41.512] [piper] [error] "
+                    clean_lines = [
+                        re.sub(r"^(?:\[[^\]]+\]\s*)+", "", ln).strip()
+                        for ln in full_stderr.splitlines()
+                        if ln.strip()
+                    ]
+                    readable_err = " | ".join(clean_lines[-2:]) if clean_lines else f"exit code {synth.returncode}"
                     self._audit.log_event(
                         category="tts",
                         action="piper_synthesize",
                         status="error",
                         permission="tts_output",
                         command=piper_cmd,
-                        details={"voice": voice_label, "stderr": synth.stderr.strip()[:200]},
+                        details={
+                            "voice": voice_label,
+                            "returncode": synth.returncode,
+                            "piper_dir": piper_dir,
+                            "espeak_dir_exists": os.path.isdir(espeak_dir),
+                            "stderr": full_stderr,
+                        },
                     )
-                    return {"ok": False, "error": f"Piper synthesis failed: {synth.stderr.strip()}"}
+                    return {"ok": False, "error": f"Piper synthesis failed: {readable_err}"}
 
                 with duck_audio_if_permitted(self.permissions, self._audit):
                     play = subprocess.run(
