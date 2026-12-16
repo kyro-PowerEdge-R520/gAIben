@@ -98,16 +98,16 @@ export function useModelSetup() {
   const handleStartStop = useCallback(async () => {
     setBusy(true);
     try {
-      if (llmStatus?.running) {
+      if (llmStatus?.running && llmStatus.managed_by_gaiben) {
         await stopLLMServer();
-        toaster.toast({ title: "gAIben LLM", body: "llama-server stopped." });
+        toaster.toast({ title: "gAIben Ollama", body: "Plugin-managed Ollama stopped." });
       } else {
         const res = await startLLMServer();
         toaster.toast({
-          title: "gAIben LLM",
+          title: "gAIben Ollama",
           body: res.ok
-            ? "llama-server started on 127.0.0.1:8181."
-            : res.error || "Could not start llama-server.",
+            ? "Local Ollama ready on 127.0.0.1:11434."
+            : res.error || "Could not start Ollama.",
         });
       }
       refreshAll();
@@ -119,9 +119,9 @@ export function useModelSetup() {
   const handleDownloadRecommended = useCallback(async () => {
     if (!hwInfo) return;
     const items = [
-      "bin-llama-server",
-      "bin-whisper-cli",
+      "ollama-runtime",
       "bin-piper",
+      "bin-whisper-cli",
       "stt-whisper-tiny-en",
       "voice-fallback-onnx",
       "voice-fallback-json",
@@ -131,7 +131,7 @@ export function useModelSetup() {
     toaster.toast({
       title: "gAIben Setup",
       body: res.ok
-        ? `Downloading local runtime & ${hwInfo.active_profile.label} model...`
+        ? `Installing local runtime & pulling ${hwInfo.active_profile.recommended_model_id}...`
         : res.error || "Download failed to start.",
     });
     refreshAll();

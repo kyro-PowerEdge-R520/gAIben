@@ -56,8 +56,13 @@ export const StatusAndVoice: FC = () => {
               </div>
             )}
             <div style={{ fontSize: "10px", opacity: 0.7, marginTop: "2px" }}>
-              Sidecar: 127.0.0.1:8181 (Air-gapped loopback) • PTT Chord:{" "}
-              {voice?.ptt_chord || "Steam + L4"}
+              Ollama: 127.0.0.1:11434 (
+              {llm?.ollama_source === "system"
+                ? "System"
+                : llm?.ollama_source === "plugin_local"
+                ? "Plugin-Local"
+                : "Not installed"}
+              ) • PTT Chord: {voice?.ptt_chord || "Steam + L4"}
             </div>
           </div>
         </PanelSectionRow>

@@ -1,11 +1,14 @@
-"""Transparent first-run setup & model downloader for gAIben.
+"""Transparent first-run setup & Ollama/model manager for gAIben.
 
-Downloads `llama-server`, `whisper.cpp` (`whisper-cli`), `piper`, a local
-fallback Piper male voice, and GGUF models matching the 4 hardware modes into
-`decky.DECKY_PLUGIN_RUNTIME_DIR` with progress tracking and SHA256 verification.
-
-Never performs outbound network requests automatically on startup — downloads
-only run when explicitly triggered by the user from the QAM.
+- Detects system `ollama` (`PATH`) first, then plugin-local `runtime_dir/bin/ollama`.
+- If `ollama` is missing, installs the official user-space Linux bundle
+  (`https://ollama.com/download/ollama-linux-amd64.tgz`, no `sudo` required)
+  into `DECKY_PLUGIN_RUNTIME_DIR`.
+- Pulls local LLM models via `ollama pull <model>` with live progress parsing.
+- Resolves Piper and Whisper binary URLs dynamically via GitHub Releases API
+  instead of hardcoded version tags so downloads never 404.
+- Never performs outbound network requests automatically on startup — downloads
+  only run when explicitly triggered by the user from the QAM.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -23,60 +27,73 @@ import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from py_modules.audit import AuditLogger
 from py_modules.env_utils import build_ssl_context, clean_subprocess_env
+from py_modules.llm_manager import (
+    OLLAMA_BASE_URL,
+    OLLAMA_HOST_PORT,
+    detect_ollama_binary,
+)
+
+
+OLLAMA_LINUX_BUNDLE_URL = "https://ollama.com/download/ollama-linux-amd64.tgz"
 
 
 @dataclass(frozen=True)
 class DownloadableArtifact:
     id: str
     name: str
-    category: str  # "binary" | "llm" | "stt_model" | "voice"
+    category: str  # "ollama_runtime" | "ollama_model" | "github_binary" | "stt_model" | "voice"
     tier: str      # "all" | "feather" | "portable" | "balanced" | "overdrive"
-    url: str
-    relative_path: str
-    size_mb: int
-    sha256: str = ""  # Optional pinned SHA256; always verified if non-empty
-    archive_member: str = ""  # Member filename to extract if archive (.tar.gz/.zip)
+    url: str = ""
+    relative_path: str = ""
+    size_mb: int = 0
+    sha256: str = ""
+    github_repo: str = ""
+    asset_pattern: str = ""
+    archive_member: str = ""
+    ollama_tag: str = ""
+    optional_binary: bool = False
 
 
-# Curated local-first catalog matching the 4 hardware modes in SPEC.md.
-# Users can also drop their own GGUF files into `runtime_dir/models/` or
-# custom GabeN Piper voice files into `runtime_dir/voices/gaben/`.
 ARTIFACT_CATALOG: List[DownloadableArtifact] = [
-    # Binaries
+    # Ollama user-space Linux runtime (skipped automatically if system ollama is in PATH)
     DownloadableArtifact(
-        id="bin-llama-server",
-        name="llama.cpp (llama-server x86_64)",
-        category="binary",
+        id="ollama-runtime",
+        name="Ollama Linux Runtime (user-space)",
+        category="ollama_runtime",
         tier="all",
-        url="https://github.com/ggml-org/llama.cpp/releases/latest/download/llama-b5000-bin-ubuntu-x64.zip",
-        relative_path="bin/llama-server",
-        size_mb=45,
-        archive_member="llama-server",
+        url=OLLAMA_LINUX_BUNDLE_URL,
+        relative_path="bin/ollama",
+        size_mb=170,
     ),
-    DownloadableArtifact(
-        id="bin-whisper-cli",
-        name="whisper.cpp (whisper-cli x86_64)",
-        category="binary",
-        tier="all",
-        url="https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip",
-        relative_path="bin/whisper-cli",
-        size_mb=12,
-        archive_member="whisper-cli",
-    ),
+    # Piper TTS (resolved dynamically via GitHub Releases API)
     DownloadableArtifact(
         id="bin-piper",
         name="Piper TTS (linux x86_64)",
-        category="binary",
+        category="github_binary",
         tier="all",
-        url="https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz",
+        github_repo="rhasspy/piper",
+        asset_pattern=r"piper_linux_x86_64\.tar\.gz$",
         relative_path="bin/piper/piper",
         size_mb=24,
     ),
-    # Local Whisper STT model (tiny.en for low-overhead handheld wake/STT)
+    # Whisper.cpp CLI (resolved dynamically via GitHub Releases API; optional if upstream has no linux x64 zip)
+    DownloadableArtifact(
+        id="bin-whisper-cli",
+        name="whisper.cpp (whisper-cli linux x64)",
+        category="github_binary",
+        tier="all",
+        github_repo="ggml-org/whisper.cpp",
+        asset_pattern=r"linux.*(x64|x86_64).*\.(zip|tar\.gz)$",
+        relative_path="bin/whisper-cli",
+        archive_member="whisper-cli",
+        size_mb=12,
+        optional_binary=True,
+    ),
+    # Local Whisper STT model (tiny.en)
     DownloadableArtifact(
         id="stt-whisper-tiny-en",
         name="Whisper tiny.en (GGML Q5_1)",
@@ -105,45 +122,38 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         relative_path="voices/default/en_US-ryan-medium.onnx.json",
         size_mb=1,
     ),
-    # Tier 1: Feather
+    # Ollama Model Tiers
     DownloadableArtifact(
-        id="qwen3.5-2b-q4_k_m",
-        name="Qwen 3.5 2B (Q4_K_M) — Feather",
-        category="llm",
+        id="qwen2.5:1.5b",
+        name="Qwen 2.5 1.5B — Feather",
+        category="ollama_model",
         tier="feather",
-        url="https://huggingface.co/Qwen/Qwen3.5-2B-Instruct-GGUF/resolve/main/qwen3.5-2b-instruct-q4_k_m.gguf",
-        relative_path="models/qwen3.5-2b-instruct-q4_k_m.gguf",
-        size_mb=1350,
+        ollama_tag="qwen2.5:1.5b",
+        size_mb=986,
     ),
-    # Tier 2: Portable
     DownloadableArtifact(
-        id="gemma4-e2b-q4_0",
-        name="Gemma 4 E2B (Q4_0) — Portable",
-        category="llm",
+        id="qwen2.5:3b",
+        name="Qwen 2.5 3B — Portable",
+        category="ollama_model",
         tier="portable",
-        url="https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf",
-        relative_path="models/gemma-4-E2B-it-Q4_0.gguf",
-        size_mb=1850,
+        ollama_tag="qwen2.5:3b",
+        size_mb=1920,
     ),
-    # Tier 3: Balanced
     DownloadableArtifact(
-        id="gemma4-e4b-q4_0",
-        name="Gemma 4 E4B (Q4_0) — Balanced",
-        category="llm",
+        id="qwen2.5:7b",
+        name="Qwen 2.5 7B — Balanced",
+        category="ollama_model",
         tier="balanced",
-        url="https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf",
-        relative_path="models/gemma-4-E4B-it-Q4_0.gguf",
-        size_mb=2950,
+        ollama_tag="qwen2.5:7b",
+        size_mb=4680,
     ),
-    # Tier 4: Overdrive
     DownloadableArtifact(
-        id="qwen3.5-9b-q4_k_m",
-        name="Qwen 3.5 9B (Q4_K_M) — Overdrive",
-        category="llm",
+        id="qwen2.5:14b",
+        name="Qwen 2.5 14B — Overdrive",
+        category="ollama_model",
         tier="overdrive",
-        url="https://huggingface.co/Qwen/Qwen3.5-9B-Instruct-GGUF/resolve/main/qwen3.5-9b-instruct-q4_k_m.gguf",
-        relative_path="models/qwen3.5-9b-instruct-q4_k_m.gguf",
-        size_mb=5600,
+        ollama_tag="qwen2.5:14b",
+        size_mb=8990,
     ),
 ]
 
@@ -162,11 +172,17 @@ def compute_sha256(file_path: str) -> str:
 
 
 class SetupManager:
-    """Manages local runtime directories, custom voice detection, and downloads."""
+    """Manages local runtime directories, Ollama installation/pulls, and voice detection."""
 
-    def __init__(self, runtime_dir: str, audit_logger: AuditLogger) -> None:
+    def __init__(
+        self,
+        runtime_dir: str,
+        audit_logger: AuditLogger,
+        ensure_ollama_running: Optional[Callable[[], bool]] = None,
+    ) -> None:
         self._runtime_dir = runtime_dir
         self._audit = audit_logger
+        self._ensure_ollama_running = ensure_ollama_running
         self._lock = threading.RLock()
         self._cancel_event = threading.Event()
         self._worker: Optional[threading.Thread] = None
@@ -192,8 +208,14 @@ class SetupManager:
             "error": "",
         }
 
+    def set_ensure_ollama_callback(self, cb: Callable[[], bool]) -> None:
+        self._ensure_ollama_running = cb
+
     def find_binary(self, name: str) -> Optional[str]:
-        """Locate a binary inside runtime_dir/bin or system PATH."""
+        """Locate a binary inside system PATH or runtime_dir/bin."""
+        if name == "ollama":
+            path, _ = detect_ollama_binary(self._runtime_dir)
+            return path
         candidates = [
             os.path.join(self.bin_dir, name),
             os.path.join(self.bin_dir, name, name),
@@ -205,7 +227,6 @@ class SetupManager:
         return shutil.which(name)
 
     def detect_custom_gaben_voice(self) -> Dict[str, Any]:
-        """Check `runtime_dir/voices/gaben/` for a `.onnx` + `.onnx.json` pair."""
         onnx_path: Optional[str] = None
         config_path: Optional[str] = None
         if os.path.isdir(self.gaben_voice_dir):
@@ -225,7 +246,6 @@ class SetupManager:
         }
 
     def detect_fallback_voice(self) -> Dict[str, Any]:
-        """Check `runtime_dir/voices/default/` for the fallback Piper voice."""
         onnx_path: Optional[str] = None
         config_path: Optional[str] = None
         if os.path.isdir(self.default_voice_dir):
@@ -243,73 +263,74 @@ class SetupManager:
             "config_path": config_path,
         }
 
+    def _query_ollama_installed_tags(self) -> List[str]:
+        try:
+            req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return [str(m.get("name", "")) for m in (data.get("models") or []) if m.get("name")]
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError):
+            return []
+
     def list_installed_models(self) -> List[Dict[str, Any]]:
-        """List all `.gguf` models in `runtime_dir/models/` (catalog + user-dropped)."""
+        """List curated tier Ollama models + any other models pulled in local Ollama."""
+        installed_tags = self._query_ollama_installed_tags()
+        installed_set = set(installed_tags)
         models: List[Dict[str, Any]] = []
-        seen_paths = set()
+        seen_ids = set()
 
         for item in ARTIFACT_CATALOG:
-            if item.category != "llm":
+            if item.category != "ollama_model":
                 continue
-            full_path = os.path.join(self._runtime_dir, item.relative_path)
-            installed = os.path.isfile(full_path)
-            seen_paths.add(os.path.abspath(full_path))
+            tag = item.ollama_tag
+            is_installed = (
+                tag in installed_set
+                or f"{tag}:latest" in installed_set
+                or any(t.startswith(f"{tag}-") for t in installed_set)
+            )
+            seen_ids.add(tag)
             models.append(
                 {
-                    "id": item.id,
+                    "id": tag,
                     "name": item.name,
                     "tier": item.tier,
-                    "path": full_path,
+                    "path": tag,
                     "size_mb": item.size_mb,
-                    "installed": installed,
+                    "installed": is_installed,
                 }
             )
 
-        # Include any user-supplied .gguf files dropped into models/
-        if os.path.isdir(self.models_dir):
-            for fname in sorted(os.listdir(self.models_dir)):
-                if not fname.lower().endswith(".gguf"):
-                    continue
-                full_path = os.path.abspath(os.path.join(self.models_dir, fname))
-                if full_path in seen_paths:
-                    continue
-                size_mb = round(os.path.getsize(full_path) / (1024 * 1024))
-                models.append(
-                    {
-                        "id": f"custom:{fname}",
-                        "name": f"Custom GGUF: {fname}",
-                        "tier": "custom",
-                        "path": full_path,
-                        "size_mb": size_mb,
-                        "installed": True,
-                    }
-                )
+        for tag in sorted(installed_tags):
+            base_tag = tag[:-7] if tag.endswith(":latest") else tag
+            if tag in seen_ids or base_tag in seen_ids:
+                continue
+            models.append(
+                {
+                    "id": tag,
+                    "name": f"Ollama Local: {tag}",
+                    "tier": "custom",
+                    "path": tag,
+                    "size_mb": 0,
+                    "installed": True,
+                }
+            )
         return models
-
-    def resolve_model_path(self, model_id: str) -> Optional[str]:
-        """Resolve a catalog or custom model ID to its local file path if installed."""
-        for m in self.list_installed_models():
-            if m["id"] == model_id and m["installed"]:
-                return str(m["path"])
-        # Fallback: first installed GGUF model
-        for m in self.list_installed_models():
-            if m["installed"]:
-                return str(m["path"])
-        return None
 
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
             progress_copy = dict(self._progress)
             progress_copy["completed_items"] = list(self._progress["completed_items"])
 
+        ollama_path, ollama_source = detect_ollama_binary(self._runtime_dir)
         binaries = {
-            "llama_server": self.find_binary("llama-server"),
+            "ollama": ollama_path,
             "whisper_cli": self.find_binary("whisper-cli"),
             "piper": self.find_binary("piper"),
         }
         stt_path = os.path.join(self._runtime_dir, "models/ggml-tiny.en-q5_1.bin")
         return {
             "runtime_dir": self._runtime_dir,
+            "ollama_source": ollama_source,
             "binaries": {k: bool(v) for k, v in binaries.items()},
             "binary_paths": binaries,
             "stt_model_installed": os.path.isfile(stt_path),
@@ -322,7 +343,7 @@ class SetupManager:
         }
 
     def start_download(self, item_ids: List[str]) -> Dict[str, Any]:
-        """Start an explicit user-triggered background download of catalog items."""
+        """Start an explicit user-triggered background download/pull of catalog items."""
         valid_items = [CATALOG_BY_ID[i] for i in item_ids if i in CATALOG_BY_ID]
         if not valid_items:
             return {"ok": False, "error": "No valid catalog item IDs requested."}
@@ -380,6 +401,47 @@ class SetupManager:
         except OSError:
             pass
 
+    def _fetch_json(self, url: str) -> Dict[str, Any]:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "gAIben-Decky-Plugin/0.1.0",
+                "Accept": "application/vnd.github+json",
+            },
+        )
+        ssl_ctx = build_ssl_context()
+        try:
+            with urllib.request.urlopen(req, timeout=20, context=ssl_ctx) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except (urllib.error.URLError, ssl.SSLError) as exc:
+            curl_bin = shutil.which("curl")
+            if "CERTIFICATE_VERIFY_FAILED" not in str(exc) or not curl_bin:
+                raise
+            res = subprocess.run(
+                [curl_bin, "-fsSL", "-H", "Accept: application/vnd.github+json", url],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+                shell=False,
+                env=clean_subprocess_env(),
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"GitHub API query failed: {res.stderr.strip()}")
+            return json.loads(res.stdout)
+
+    def _resolve_github_asset_url(self, repo: str, pattern: str) -> Optional[str]:
+        """Resolve latest release asset URL dynamically via GitHub Releases API."""
+        api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+        release = self._fetch_json(api_url)
+        rx = re.compile(pattern, re.IGNORECASE)
+        for asset in release.get("assets") or []:
+            name = str(asset.get("name") or "")
+            dl_url = str(asset.get("browser_download_url") or "")
+            if dl_url and rx.search(name):
+                return dl_url
+        return None
+
     def _download_worker(self, items: List[DownloadableArtifact]) -> None:
         try:
             for item in items:
@@ -387,7 +449,16 @@ class SetupManager:
                     with self._lock:
                         self._progress["error"] = "Cancelled by user."
                     break
-                self._download_single(item)
+
+                if item.category == "ollama_runtime":
+                    self._install_ollama_if_needed(item)
+                elif item.category == "ollama_model":
+                    self._pull_ollama_model(item)
+                elif item.category == "github_binary":
+                    self._download_github_binary(item)
+                else:
+                    self._download_url_to_path(item, item.url)
+
                 with self._lock:
                     self._progress["completed_items"].append(item.id)
         except Exception as exc:
@@ -403,7 +474,103 @@ class SetupManager:
             with self._lock:
                 self._progress["running"] = False
 
-    def _download_single(self, item: DownloadableArtifact) -> None:
+    def _install_ollama_if_needed(self, item: DownloadableArtifact) -> None:
+        existing, source = detect_ollama_binary(self._runtime_dir)
+        if existing:
+            self._audit.log_event(
+                category="system",
+                action="ollama_detected",
+                status="ok",
+                details={"source": source, "path": existing},
+            )
+            return
+        self._download_url_to_path(item, item.url, extract_root=self._runtime_dir)
+
+    def _pull_ollama_model(self, item: DownloadableArtifact) -> None:
+        ollama_bin, _ = detect_ollama_binary(self._runtime_dir)
+        if not ollama_bin:
+            raise RuntimeError("Ollama binary not found. Install Ollama first.")
+
+        if self._ensure_ollama_running:
+            self._ensure_ollama_running()
+
+        with self._lock:
+            self._progress["current_item"] = f"Pulling {item.ollama_tag} via Ollama"
+            self._progress["bytes_downloaded"] = 0
+            self._progress["total_bytes"] = item.size_mb * 1024 * 1024
+            self._progress["percent"] = 0.0
+
+        env = clean_subprocess_env()
+        env["OLLAMA_HOST"] = OLLAMA_HOST_PORT
+        cmd = [ollama_bin, "pull", item.ollama_tag]
+
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            shell=False,
+            env=env,
+        )
+        pct_rx = re.compile(r"(\d{1,3})%")
+        last_line = ""
+        try:
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                if self._cancel_event.is_set():
+                    proc.terminate()
+                    raise RuntimeError("Model pull cancelled by user.")
+                line = raw_line.strip()
+                if line:
+                    last_line = line
+                m = pct_rx.search(line)
+                if m:
+                    pct = min(100.0, float(m.group(1)))
+                    with self._lock:
+                        self._progress["percent"] = pct
+                        self._progress["bytes_downloaded"] = int(
+                            (pct / 100.0) * (item.size_mb * 1024 * 1024)
+                        )
+            rc = proc.wait(timeout=30)
+            if rc != 0:
+                raise RuntimeError(f"ollama pull {item.ollama_tag} failed: {last_line}")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+        with self._lock:
+            self._progress["percent"] = 100.0
+
+        self._audit.log_event(
+            category="system",
+            action=f"ollama_pulled:{item.ollama_tag}",
+            status="ok",
+            command=cmd,
+        )
+
+    def _download_github_binary(self, item: DownloadableArtifact) -> None:
+        if self.find_binary(os.path.basename(item.relative_path)):
+            return
+        url = self._resolve_github_asset_url(item.github_repo, item.asset_pattern)
+        if not url:
+            if item.optional_binary:
+                self._audit.log_event(
+                    category="system",
+                    action=f"skipped_optional:{item.id}",
+                    status="ok",
+                    details={"reason": f"No Linux x86_64 release asset found in {item.github_repo}"},
+                )
+                return
+            raise RuntimeError(f"Could not find Linux x86_64 release asset for {item.github_repo}.")
+        self._download_url_to_path(item, url)
+
+    def _download_url_to_path(
+        self,
+        item: DownloadableArtifact,
+        url: str,
+        extract_root: Optional[str] = None,
+    ) -> None:
         dest_path = os.path.join(self._runtime_dir, item.relative_path)
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
         tmp_path = f"{dest_path}.part"
@@ -415,7 +582,7 @@ class SetupManager:
             self._progress["percent"] = 0.0
 
         req = urllib.request.Request(
-            item.url,
+            url,
             headers={"User-Agent": "gAIben-Decky-Plugin/0.1.0"},
         )
         hasher = hashlib.sha256()
@@ -448,9 +615,8 @@ class SetupManager:
                 curl_bin = shutil.which("curl")
                 if "CERTIFICATE_VERIFY_FAILED" not in err_str or not curl_bin:
                     raise
-                # Fallback to host curl with sanitized environment if PyInstaller's OpenSSL lacks CA store
                 res = subprocess.run(
-                    [curl_bin, "-fsSL", "-o", tmp_path, item.url],
+                    [curl_bin, "-fsSL", "-o", tmp_path, url],
                     capture_output=True,
                     text=True,
                     timeout=300,
@@ -484,18 +650,18 @@ class SetupManager:
                 f"SHA256 mismatch for {item.id}: expected {item.sha256}, got {digest}"
             )
 
-        # Extract archive if needed, otherwise move directly
-        if item.url.endswith(".tar.gz"):
-            extract_dir = os.path.dirname(os.path.dirname(dest_path))
+        if url.endswith(".tar.gz") or url.endswith(".tgz"):
+            extract_dir = extract_root or os.path.dirname(os.path.dirname(dest_path))
+            os.makedirs(extract_dir, exist_ok=True)
             with tarfile.open(tmp_path, "r:gz") as tf:
-                # Guard against path traversal
+                abs_extract = os.path.abspath(extract_dir)
                 for member in tf.getmembers():
-                    target = os.path.abspath(os.path.join(extract_dir, member.name))
-                    if not target.startswith(os.path.abspath(extract_dir)):
+                    target = os.path.abspath(os.path.join(abs_extract, member.name))
+                    if not target.startswith(abs_extract):
                         raise RuntimeError(f"Unsafe tar member path: {member.name}")
                 tf.extractall(extract_dir)
             os.remove(tmp_path)
-        elif item.url.endswith(".zip") and item.archive_member:
+        elif url.endswith(".zip") and item.archive_member:
             with zipfile.ZipFile(tmp_path, "r") as zf:
                 matched = None
                 for name in zf.namelist():
@@ -510,7 +676,7 @@ class SetupManager:
         else:
             os.replace(tmp_path, dest_path)
 
-        if item.category == "binary" and os.path.isfile(dest_path):
+        if item.category in ("ollama_runtime", "github_binary") and os.path.isfile(dest_path):
             os.chmod(dest_path, 0o755)
 
         self._record_checksum(item.id, digest)

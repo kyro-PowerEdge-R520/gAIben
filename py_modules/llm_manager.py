@@ -1,14 +1,16 @@
-"""Isolated local `llama-server` sidecar manager for gAIben.
+"""Local Ollama LLM backend manager for gAIben (`127.0.0.1:11434`).
 
 Constraints enforced:
-- Binds STRICTLY to `127.0.0.1:8181` (never `0.0.0.0`).
-- Runs as an isolated child process with `Nice=15` and idle I/O scheduling
-  (`ionice -c 3` when available) so inference never crashes Decky Loader or
-  causes frame-time spikes.
-- Applies hardware-tier flags (`feather`, `portable`, `balanced`, `overdrive`)
-  and idle auto-unload timers (60s / 120s / disabled).
-- Provides OpenAI-compatible `/v1/chat/completions` with the 6 strict JSON tool
-  definitions and optional gAIben Persona toggle.
+- Binds STRICTLY to `OLLAMA_HOST=127.0.0.1:11434` (never `0.0.0.0`).
+- Detects `ollama` in order:
+    1. System PATH (`shutil.which("ollama")`)
+    2. Plugin-local binary in `DECKY_PLUGIN_RUNTIME_DIR/bin/ollama`
+- Reuses an already-running local Ollama daemon on `127.0.0.1:11434` when
+  present; otherwise spawns `ollama serve` as a low-priority child process
+  (`Nice=15`, `ionice -c 3`, `clean_subprocess_env()`).
+- Applies hardware-tier `keep_alive` timers (`60s` Feather, `120s` Portable,
+  `-1` resident for Balanced/Overdrive) and calls Ollama's `/api/chat`
+  endpoint with native JSON tool definitions and optional gAIben Persona.
 """
 
 from __future__ import annotations
@@ -22,16 +24,17 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from py_modules.audit import AuditLogger
 from py_modules.env_utils import clean_subprocess_env
 from py_modules.hardware_detect import ModeProfile
 
 
-LLAMA_HOST = "127.0.0.1"
-LLAMA_PORT = 8181
-LLAMA_BASE_URL = f"http://{LLAMA_HOST}:{LLAMA_PORT}"
+OLLAMA_HOST = "127.0.0.1"
+OLLAMA_PORT = 11434
+OLLAMA_HOST_PORT = f"{OLLAMA_HOST}:{OLLAMA_PORT}"
+OLLAMA_BASE_URL = f"http://{OLLAMA_HOST_PORT}"
 
 
 TOOL_DEFINITIONS: List[Dict[str, Any]] = [
@@ -164,6 +167,26 @@ def _set_low_priority() -> None:
         pass
 
 
+def detect_ollama_binary(runtime_dir: str) -> Tuple[Optional[str], str]:
+    """Detect `ollama` in order: (1) system PATH, (2) plugin-local runtime_dir/bin.
+
+    Returns `(binary_path, source)` where source is `"system"`, `"plugin_local"`, or `"missing"`.
+    """
+    sys_bin = shutil.which("ollama")
+    if sys_bin:
+        return (sys_bin, "system")
+
+    local_candidates = [
+        os.path.join(runtime_dir, "bin", "ollama"),
+        os.path.join(runtime_dir, "ollama", "bin", "ollama"),
+    ]
+    for path in local_candidates:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return (path, "plugin_local")
+
+    return (None, "missing")
+
+
 def build_system_prompt(gaben_persona: bool) -> str:
     base = (
         "You are gAIben, a strictly local Gamescope AI assistant running on Linux/SteamOS. "
@@ -181,135 +204,168 @@ def build_system_prompt(gaben_persona: bool) -> str:
 
 
 class LLMManager:
-    """Lifecycle and inference client for the local `llama-server` sidecar."""
+    """Lifecycle and inference client for local Ollama (`127.0.0.1:11434`)."""
 
-    def __init__(self, audit_logger: AuditLogger) -> None:
+    def __init__(self, audit_logger: AuditLogger, runtime_dir: str = "") -> None:
         self._audit = audit_logger
+        self._runtime_dir = runtime_dir
         self._lock = threading.RLock()
         self._proc: Optional[subprocess.Popen[bytes]] = None
-        self._active_model_path: Optional[str] = None
+        self._managed_by_gaiben: bool = False
+        self._active_model: Optional[str] = None
         self._active_profile: Optional[ModeProfile] = None
         self._last_activity: float = 0.0
-        self._stop_watchdog = threading.Event()
-        self._watchdog_thread: Optional[threading.Thread] = None
 
-    def is_running(self) -> bool:
+    def _has_child_proc(self) -> bool:
         with self._lock:
             return self._proc is not None and self._proc.poll() is None
 
     def check_health(self) -> bool:
-        """Query `http://127.0.0.1:8181/health` strictly on loopback."""
-        if not self.is_running():
-            return False
+        """Query `http://127.0.0.1:11434/api/tags` strictly on loopback."""
         try:
-            req = urllib.request.Request(f"{LLAMA_BASE_URL}/health", method="GET")
+            req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/tags", method="GET")
             with urllib.request.urlopen(req, timeout=1.5) as resp:
                 return resp.status == 200
         except (urllib.error.URLError, OSError, TimeoutError):
             return False
 
+    def is_running(self) -> bool:
+        return self._has_child_proc() or self.check_health()
+
+    def list_local_models(self) -> List[str]:
+        """Return list of model tags currently pulled into local Ollama."""
+        try:
+            req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return [str(m.get("name", "")) for m in (data.get("models") or []) if m.get("name")]
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError):
+            return []
+
     def get_status(self) -> Dict[str, Any]:
+        ollama_bin, ollama_source = detect_ollama_binary(self._runtime_dir)
+        healthy = self.check_health()
+        child_alive = self._has_child_proc()
+        running = child_alive or healthy
+
         with self._lock:
-            running = self.is_running()
-            pid = self._proc.pid if running and self._proc else None
+            pid = self._proc.pid if child_alive and self._proc else None
             profile_id = self._active_profile.id if self._active_profile else None
             idle_limit = self._active_profile.idle_unload_seconds if self._active_profile else 0
-            idle_elapsed = round(time.time() - self._last_activity, 1) if running and self._last_activity else 0.0
-            model_name = os.path.basename(self._active_model_path) if self._active_model_path else None
+            keep_alive = self._active_profile.ollama_keep_alive if self._active_profile else "60s"
+            idle_elapsed = (
+                round(time.time() - self._last_activity, 1)
+                if running and self._last_activity
+                else 0.0
+            )
+            model_name = self._active_model
+            managed = self._managed_by_gaiben and child_alive
 
-        healthy = self.check_health() if running else False
         return {
             "running": running,
             "healthy": healthy,
             "pid": pid,
-            "bind_address": f"{LLAMA_HOST}:{LLAMA_PORT}",
+            "managed_by_gaiben": managed,
+            "ollama_source": ollama_source,
+            "ollama_path": ollama_bin,
+            "bind_address": OLLAMA_HOST_PORT,
             "model_name": model_name,
             "active_mode": profile_id,
+            "keep_alive": keep_alive,
             "idle_unload_seconds": idle_limit,
             "idle_elapsed_seconds": idle_elapsed,
         }
 
-    def build_command(
-        self,
-        llama_binary: str,
-        model_path: str,
-        profile: ModeProfile,
-    ) -> List[str]:
-        """Construct the exact `llama-server` argument list (always 127.0.0.1:8181)."""
+    def build_serve_command(self, ollama_binary: str) -> Tuple[List[str], Dict[str, str]]:
+        """Construct `ollama serve` command and sanitized loopback-only env."""
         cmd: List[str] = []
         ionice_bin = shutil.which("ionice")
         if ionice_bin:
-            # IOSchedulingClass=idle (-c 3)
             cmd.extend([ionice_bin, "-c", "3"])
+        cmd.extend([ollama_binary, "serve"])
 
-        cmd.extend(
-            [
-                llama_binary,
-                "--host",
-                LLAMA_HOST,
-                "--port",
-                str(LLAMA_PORT),
-                "-m",
-                model_path,
-                *profile.llama_flags,
-            ]
-        )
-        return cmd
+        env = clean_subprocess_env()
+        env["OLLAMA_HOST"] = OLLAMA_HOST_PORT
+        return (cmd, env)
 
     def start(
         self,
-        llama_binary: Optional[str],
-        model_path: Optional[str],
+        ollama_binary: Optional[str],
+        model_tag: Optional[str],
         profile: ModeProfile,
     ) -> Dict[str, Any]:
-        if not llama_binary or not os.path.isfile(llama_binary):
-            return {"ok": False, "error": "llama-server binary not found. Download it in Model Setup."}
-        if not model_path or not os.path.isfile(model_path):
-            return {"ok": False, "error": "No GGUF model installed. Download a model in Model Setup."}
+        """Ensure local Ollama is running on `127.0.0.1:11434` (reusing if already up)."""
+        with self._lock:
+            self._active_model = model_tag or profile.recommended_model_id
+            self._active_profile = profile
+            self._last_activity = time.time()
+
+        # Reuse an already-running local Ollama daemon (e.g., systemd ollama.service)
+        if self.check_health():
+            with self._lock:
+                if not self._has_child_proc():
+                    self._managed_by_gaiben = False
+            self._audit.log_event(
+                category="llm",
+                action="ollama_reused_existing",
+                status="ok",
+                details={
+                    "bind": OLLAMA_HOST_PORT,
+                    "model": self._active_model,
+                    "mode": profile.id,
+                    "keep_alive": profile.ollama_keep_alive,
+                },
+            )
+            return {"ok": True, "reused": True, "status": self.get_status()}
+
+        if not ollama_binary or not os.path.isfile(ollama_binary):
+            return {
+                "ok": False,
+                "error": (
+                    "Ollama binary not found. Click 'Download Local Runtime & Model' "
+                    "or install system Ollama (e.g. sudo pacman -S ollama-rocm)."
+                ),
+            }
 
         with self._lock:
-            if self.is_running():
-                # Restart if profile or model changed
-                if self._active_model_path == model_path and self._active_profile == profile:
-                    self._last_activity = time.time()
-                    return {"ok": True, "status": self.get_status()}
-                self.stop(reason="reconfigure")
-
-            cmd = self.build_command(llama_binary, model_path, profile)
+            cmd, env = self.build_serve_command(ollama_binary)
             try:
                 self._proc = subprocess.Popen(
                     cmd,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     shell=False,
-                    env=clean_subprocess_env(),
+                    env=env,
                     preexec_fn=_set_low_priority,
                 )
+                self._managed_by_gaiben = True
             except OSError as exc:
                 self._audit.log_event(
                     category="llm",
-                    action="llama_server_start",
+                    action="ollama_serve_start",
                     status="error",
                     command=cmd,
                     details={"error": str(exc)},
                 )
-                return {"ok": False, "error": f"Failed to start llama-server: {exc}"}
+                return {"ok": False, "error": f"Failed to start ollama serve: {exc}"}
 
-            self._active_model_path = model_path
-            self._active_profile = profile
-            self._last_activity = time.time()
-            self._start_watchdog_unlocked()
+        # Wait briefly (up to 4s) for Ollama HTTP API to come online
+        for _ in range(8):
+            if self.check_health():
+                break
+            time.sleep(0.5)
 
         self._audit.log_event(
             category="llm",
-            action="llama_server_started",
+            action="ollama_serve_started",
             status="ok",
             command=cmd,
             details={
                 "pid": self._proc.pid if self._proc else None,
+                "bind": OLLAMA_HOST_PORT,
+                "model": self._active_model,
                 "mode": profile.id,
-                "bind": f"{LLAMA_HOST}:{LLAMA_PORT}",
-                "idle_unload_seconds": profile.idle_unload_seconds,
+                "keep_alive": profile.ollama_keep_alive,
             },
         )
         return {"ok": True, "status": self.get_status()}
@@ -317,8 +373,10 @@ class LLMManager:
     def stop(self, reason: str = "manual") -> Dict[str, Any]:
         with self._lock:
             proc = self._proc
+            managed = self._managed_by_gaiben
             self._proc = None
-            if proc is not None and proc.poll() is None:
+            self._managed_by_gaiben = False
+            if managed and proc is not None and proc.poll() is None:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except OSError:
@@ -333,51 +391,30 @@ class LLMManager:
 
         self._audit.log_event(
             category="llm",
-            action="llama_server_stopped",
+            action="ollama_stopped",
             status="ok",
-            details={"reason": reason},
+            details={"reason": reason, "managed": managed},
         )
         return {"ok": True}
 
     def shutdown(self) -> None:
-        self._stop_watchdog.set()
         self.stop(reason="plugin_unload")
-
-    def _start_watchdog_unlocked(self) -> None:
-        if self._watchdog_thread is not None and self._watchdog_thread.is_alive():
-            return
-        self._stop_watchdog.clear()
-        self._watchdog_thread = threading.Thread(
-            target=self._idle_watchdog_loop,
-            daemon=True,
-            name="gaiben-llm-idle-watchdog",
-        )
-        self._watchdog_thread.start()
-
-    def _idle_watchdog_loop(self) -> None:
-        while not self._stop_watchdog.wait(timeout=5.0):
-            with self._lock:
-                if not self.is_running() or not self._active_profile:
-                    continue
-                limit = self._active_profile.idle_unload_seconds
-                if limit <= 0:
-                    continue
-                if time.time() - self._last_activity >= limit:
-                    self.stop(reason=f"idle_timeout_{limit}s")
 
     def chat_completion(
         self,
         user_message: str,
         gaben_persona: bool = True,
         context_note: str = "",
-        timeout_seconds: int = 45,
+        timeout_seconds: int = 60,
     ) -> Dict[str, Any]:
-        """Call local `http://127.0.0.1:8181/v1/chat/completions` with JSON tools."""
-        if not self.is_running():
-            return {"ok": False, "error": "llama-server is not running."}
+        """Call local `http://127.0.0.1:11434/api/chat` with tools and hardware `keep_alive`."""
+        if not self.check_health():
+            return {"ok": False, "error": "Local Ollama is not running on 127.0.0.1:11434."}
 
         with self._lock:
             self._last_activity = time.time()
+            profile = self._active_profile
+            model_tag = self._active_model or (profile.recommended_model_id if profile else "qwen2.5:3b")
 
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt(gaben_persona)},
@@ -386,18 +423,28 @@ class LLMManager:
             messages.append({"role": "system", "content": f"Current context: {context_note}"})
         messages.append({"role": "user", "content": user_message})
 
-        payload = {
-            "model": "local-gaiben",
+        options: Dict[str, Any] = {"temperature": 0.4}
+        keep_alive: Any = "60s"
+        if profile:
+            options["num_ctx"] = profile.num_ctx
+            if profile.num_threads > 0:
+                options["num_thread"] = profile.num_threads
+            if not profile.gpu_offload:
+                options["num_gpu"] = 0
+            keep_alive = -1 if profile.ollama_keep_alive == "-1" else profile.ollama_keep_alive
+
+        payload: Dict[str, Any] = {
+            "model": model_tag,
             "messages": messages,
             "tools": TOOL_DEFINITIONS,
-            "tool_choice": "auto",
-            "temperature": 0.4,
-            "max_tokens": 256,
+            "stream": False,
+            "keep_alive": keep_alive,
+            "options": options,
         }
 
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
-            f"{LLAMA_BASE_URL}/v1/chat/completions",
+            f"{OLLAMA_BASE_URL}/api/chat",
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -412,15 +459,14 @@ class LLMManager:
                 category="llm",
                 action="chat_completion",
                 status="error",
-                details={"error": str(exc)},
+                details={"error": str(exc), "model": model_tag},
             )
-            return {"ok": False, "error": f"Local LLM request failed: {exc}"}
+            return {"ok": False, "error": f"Local Ollama request failed: {exc}"}
 
         with self._lock:
             self._last_activity = time.time()
 
-        choice = (data.get("choices") or [{}])[0]
-        msg = choice.get("message") or {}
+        msg = data.get("message") or {}
         reply_text = (msg.get("content") or "").strip()
         tool_calls = msg.get("tool_calls") or []
 
@@ -429,7 +475,9 @@ class LLMManager:
             action="chat_completion",
             status="ok",
             details={
+                "model": model_tag,
                 "persona": gaben_persona,
+                "keep_alive": keep_alive,
                 "tool_call_count": len(tool_calls),
                 "reply_preview": reply_text[:120],
             },

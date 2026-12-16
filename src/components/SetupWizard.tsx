@@ -101,8 +101,8 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
                   100% Local & Air-Gapped by Default
                 </div>
                 <div style={{ opacity: 0.85 }}>
-                  gAIben runs inference locally on <code>127.0.0.1:8181</code>. Every permission
-                  starts OFF until you opt in.
+                  gAIben runs inference locally via Ollama on <code>127.0.0.1:11434</code>. Every
+                  permission starts OFF until you opt in.
                 </div>
               </div>
             </PanelSectionRow>
@@ -157,17 +157,17 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
           <>
             <PanelSectionRow>
               <div style={{ fontSize: "12px", opacity: 0.9, width: "100%" }}>
-                Download <code>llama-server</code>, <code>whisper-cli</code>, <code>piper</code>,
-                and the recommended GGUF model for{" "}
-                <strong>{hwInfo?.active_profile.label || "your hardware"}</strong>.
+                Install local <code>ollama</code> (or reuse your system Ollama), <code>piper</code>,
+                and pull <code>{hwInfo?.active_profile.recommended_model_id || "qwen2.5:7b"}</code>{" "}
+                for <strong>{hwInfo?.active_profile.label || "your hardware"}</strong>.
               </div>
             </PanelSectionRow>
 
             {setupStatus && (
               <PanelSectionRow>
                 <div style={{ fontSize: "11px", opacity: 0.8, width: "100%" }}>
-                  Binaries: llama-server ({setupStatus.binaries.llama_server ? "OK" : "Missing"}) •
-                  whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Missing"}) • piper (
+                  Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
+                  whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Optional"}) • piper (
                   {setupStatus.binaries.piper ? "OK" : "Missing"})
                 </div>
               </PanelSectionRow>

@@ -81,10 +81,10 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
                 Active: {hwInfo.active_profile.label} ({hwInfo.active_profile.subtitle})
               </div>
               <div style={{ fontSize: "11px", opacity: 0.75 }}>
-                Flags: <code>{hwInfo.active_profile.llama_flags.join(" ")}</code> • Idle unload:{" "}
-                {hwInfo.active_profile.idle_unload_seconds > 0
-                  ? `${hwInfo.active_profile.idle_unload_seconds}s`
-                  : "Resident"}
+                Context: <code>{hwInfo.active_profile.num_ctx}</code> • Keep-alive:{" "}
+                {hwInfo.active_profile.ollama_keep_alive === "-1"
+                  ? "Resident"
+                  : hwInfo.active_profile.ollama_keep_alive}
               </div>
             </div>
           </PanelSectionRow>
@@ -101,22 +101,34 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Local LLM Sidecar (127.0.0.1:8181)">
+      <PanelSection title="Local Ollama LLM (127.0.0.1:11434)">
         <PanelSectionRow>
           <div style={{ fontSize: "12px", width: "100%" }}>
-            Status:{" "}
-            <strong
-              style={{
-                color: llmStatus?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)",
-              }}
-            >
-              {llmStatus?.running
-                ? llmStatus.healthy
-                  ? "Running & Healthy"
-                  : "Starting..."
-                : "Stopped"}
-            </strong>
-            {llmStatus?.model_name ? ` • ${llmStatus.model_name}` : ""}
+            <div>
+              Status:{" "}
+              <strong
+                style={{
+                  color: llmStatus?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)",
+                }}
+              >
+                {llmStatus?.running
+                  ? llmStatus.healthy
+                    ? "Running & Healthy"
+                    : "Starting..."
+                  : "Stopped"}
+              </strong>
+              {llmStatus?.model_name ? ` • ${llmStatus.model_name}` : ""}
+            </div>
+            <div style={{ fontSize: "11px", opacity: 0.8, marginTop: "2px" }}>
+              Backend:{" "}
+              <strong>
+                {llmStatus?.ollama_source === "system"
+                  ? "System Ollama (PATH)"
+                  : llmStatus?.ollama_source === "plugin_local"
+                  ? "Plugin-Local Ollama"
+                  : "Not installed"}
+              </strong>
+            </div>
           </div>
         </PanelSectionRow>
 
@@ -142,7 +154,11 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
 
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={handleStartStop} disabled={busy}>
-            {llmStatus?.running ? "Stop llama-server" : "Start llama-server"}
+            {llmStatus?.running && llmStatus.managed_by_gaiben
+              ? "Stop Plugin Ollama"
+              : llmStatus?.running
+              ? "Reconnect Local Ollama"
+              : "Start Local Ollama"}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
@@ -174,11 +190,20 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
 
             <PanelSectionRow>
               <div style={{ fontSize: "11px", width: "100%", opacity: 0.85 }}>
-                Binaries: llama-server ({setupStatus.binaries.llama_server ? "OK" : "Missing"}) •
-                whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Missing"}) • piper (
+                Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
+                whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Optional"}) • piper (
                 {setupStatus.binaries.piper ? "OK" : "Missing"})
               </div>
             </PanelSectionRow>
+
+            {!setupStatus.binaries.ollama && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "10px", opacity: 0.75, width: "100%" }}>
+                  Tip: On Arch/CachyOS you can also install system GPU Ollama with{" "}
+                  <code>sudo pacman -S ollama-rocm</code> (AMD) or <code>ollama-cuda</code> (NVIDIA).
+                </div>
+              </PanelSectionRow>
+            )}
           </>
         )}
 

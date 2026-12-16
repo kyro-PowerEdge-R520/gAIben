@@ -17,7 +17,13 @@ from py_modules.hardware_detect import (
     recommend_mode,
     resolve_mode_profile,
 )
-from py_modules.llm_manager import LLAMA_HOST, LLAMA_PORT, LLMManager
+from py_modules.llm_manager import (
+    OLLAMA_HOST,
+    OLLAMA_HOST_PORT,
+    OLLAMA_PORT,
+    LLMManager,
+    detect_ollama_binary,
+)
 from py_modules.permissions import (
     DEFAULT_PERMISSIONS,
     PermissionDeniedError,
@@ -197,16 +203,31 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
     def test_llm_command_binds_strictly_loopback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             audit = AuditLogger(tmp)
-            llm = LLMManager(audit_logger=audit)
-            cmd = llm.build_command("/usr/bin/llama-server", "/tmp/model.gguf", MODE_PROFILES["feather"])
-            self.assertIn("--host", cmd)
-            host_idx = cmd.index("--host")
-            self.assertEqual(cmd[host_idx + 1], LLAMA_HOST)
-            self.assertEqual(LLAMA_HOST, "127.0.0.1")
-            self.assertNotIn("0.0.0.0", cmd)
-            port_idx = cmd.index("--port")
-            self.assertEqual(LLAMA_PORT, 8181)
-            self.assertEqual(cmd[port_idx + 1], "8181")
+            llm = LLMManager(audit_logger=audit, runtime_dir=tmp)
+            cmd, env = llm.build_serve_command("/usr/bin/ollama")
+            self.assertIn("serve", cmd)
+            self.assertEqual(OLLAMA_HOST, "127.0.0.1")
+            self.assertEqual(OLLAMA_PORT, 11434)
+            self.assertEqual(env["OLLAMA_HOST"], OLLAMA_HOST_PORT)
+            self.assertEqual(env["OLLAMA_HOST"], "127.0.0.1:11434")
+            self.assertNotIn("0.0.0.0", env["OLLAMA_HOST"])
+
+            # Verify tier keep_alive values
+            self.assertEqual(MODE_PROFILES["feather"].ollama_keep_alive, "60s")
+            self.assertEqual(MODE_PROFILES["portable"].ollama_keep_alive, "120s")
+            self.assertEqual(MODE_PROFILES["balanced"].ollama_keep_alive, "-1")
+            self.assertEqual(MODE_PROFILES["overdrive"].ollama_keep_alive, "-1")
+
+            # Verify plugin-local ollama detection works when placed in runtime_dir/bin/ollama
+            local_bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(local_bin_dir, exist_ok=True)
+            fake_ollama = os.path.join(local_bin_dir, "ollama")
+            with open(fake_ollama, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fake_ollama, 0o755)
+            path, source = detect_ollama_binary(tmp)
+            self.assertIsNotNone(path)
+            self.assertIn(source, ("system", "plugin_local"))
 
 
 class TestEnvUtilsAndReset(unittest.TestCase):

@@ -20,7 +20,9 @@ export interface ModeProfile {
   target_hardware: string;
   recommended_model_id: string;
   recommended_model_label: string;
-  llama_flags: string[];
+  ollama_keep_alive: string;
+  num_ctx: number;
+  num_threads: number;
   idle_unload_seconds: number;
   gpu_offload: boolean;
   supports_vision: boolean;
@@ -80,9 +82,13 @@ export interface LLMStatus {
   running: boolean;
   healthy: boolean;
   pid: number | null;
+  managed_by_gaiben: boolean;
+  ollama_source: "system" | "plugin_local" | "missing";
+  ollama_path: string | null;
   bind_address: string;
   model_name: string | null;
   active_mode: string | null;
+  keep_alive: string;
   idle_unload_seconds: number;
   idle_elapsed_seconds: number;
   gaben_persona: boolean;
@@ -111,8 +117,9 @@ export interface DownloadProgress {
 
 export interface SetupStatus {
   runtime_dir: string;
+  ollama_source: "system" | "plugin_local" | "missing";
   binaries: {
-    llama_server: boolean;
+    ollama: boolean;
     whisper_cli: boolean;
     piper: boolean;
   };

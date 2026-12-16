@@ -29,7 +29,9 @@ class ModeProfile:
     target_hardware: str
     recommended_model_id: str
     recommended_model_label: str
-    llama_flags: List[str]
+    ollama_keep_alive: str  # e.g. "60s", "120s", "-1" (resident)
+    num_ctx: int
+    num_threads: int
     idle_unload_seconds: int  # 0 = disabled (resident)
     gpu_offload: bool
     supports_vision: bool
@@ -41,9 +43,11 @@ MODE_PROFILES: Dict[str, ModeProfile] = {
         label="Feather",
         subtitle="Ultra Lightweight",
         target_hardware="16 GB handhelds (Steam Deck, base ROG Ally, 16 GB Legion Go)",
-        recommended_model_id="qwen3.5-2b-q4_k_m",
-        recommended_model_label="Qwen 3.5 0.8B / 2B (Q4_K_M)",
-        llama_flags=["-ngl", "0", "-t", "2", "-c", "1024"],
+        recommended_model_id="qwen2.5:1.5b",
+        recommended_model_label="Qwen 2.5 1.5B (Ollama)",
+        ollama_keep_alive="60s",
+        num_ctx=1024,
+        num_threads=2,
         idle_unload_seconds=60,
         gpu_offload=False,
         supports_vision=False,
@@ -53,9 +57,11 @@ MODE_PROFILES: Dict[str, ModeProfile] = {
         label="Portable",
         subtitle="Lightweight",
         target_hardware="24–32 GB handhelds (ROG Ally X, 32 GB Legion Go S / Go 2)",
-        recommended_model_id="gemma4-e2b-q4_0",
-        recommended_model_label="Gemma 4 E2B (Q4_0) or Qwen 3.5 4B",
-        llama_flags=["-ngl", "0", "-t", "4", "-c", "2048"],
+        recommended_model_id="qwen2.5:3b",
+        recommended_model_label="Qwen 2.5 3B (Ollama)",
+        ollama_keep_alive="120s",
+        num_ctx=2048,
+        num_threads=4,
         idle_unload_seconds=120,
         gpu_offload=False,
         supports_vision=False,
@@ -65,9 +71,11 @@ MODE_PROFILES: Dict[str, ModeProfile] = {
         label="Balanced",
         subtitle="Medium",
         target_hardware="Desktop/laptop with 8–12 GB dedicated VRAM",
-        recommended_model_id="gemma4-e4b-q4_0",
-        recommended_model_label="Gemma 4 E4B (Q4_0) or Qwen 3.5 4B",
-        llama_flags=["-ngl", "99", "-c", "4096"],
+        recommended_model_id="qwen2.5:7b",
+        recommended_model_label="Qwen 2.5 7B (Ollama)",
+        ollama_keep_alive="-1",
+        num_ctx=4096,
+        num_threads=0,
         idle_unload_seconds=0,
         gpu_offload=True,
         supports_vision=False,
@@ -77,9 +85,11 @@ MODE_PROFILES: Dict[str, ModeProfile] = {
         label="Overdrive",
         subtitle="Advanced",
         target_hardware="High-end desktop with 16 GB+ dedicated VRAM",
-        recommended_model_id="qwen3.5-9b-q4_k_m",
-        recommended_model_label="Qwen 3.5 9B or Gemma 4 E4B (Q8_0) + vision",
-        llama_flags=["-ngl", "99", "-c", "8192"],
+        recommended_model_id="qwen2.5:14b",
+        recommended_model_label="Qwen 2.5 14B (Ollama)",
+        ollama_keep_alive="-1",
+        num_ctx=8192,
+        num_threads=0,
         idle_unload_seconds=0,
         gpu_offload=True,
         supports_vision=True,

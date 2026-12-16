@@ -52,7 +52,8 @@ class Plugin:
         self._settings: Dict[str, Any] = self._load_settings()
 
         self.setup = SetupManager(self._runtime_dir, audit_logger=self.audit)
-        self.llm = LLMManager(audit_logger=self.audit)
+        self.llm = LLMManager(audit_logger=self.audit, runtime_dir=self._runtime_dir)
+        self.setup.set_ensure_ollama_callback(self._ensure_ollama_running_sync)
         self.vision = VisionCapture(self.permissions, audit_logger=self.audit)
         self.tts = TTSPipeline(self.permissions, self.setup, audit_logger=self.audit)
         self.actions = ActionRouter(
@@ -102,16 +103,22 @@ class Plugin:
     def _active_profile(self):
         return resolve_mode_profile(self._settings.get("mode_override", "auto"), self.hardware)
 
+    def _ensure_ollama_running_sync(self) -> bool:
+        profile = self._active_profile()
+        ollama_bin = self.setup.find_binary("ollama")
+        preferred_tag = self._settings.get("selected_model_id") or profile.recommended_model_id
+        res = self.llm.start(ollama_bin, preferred_tag, profile)
+        return bool(res.get("ok"))
+
     def _handle_voice_transcript_sync(self, transcript: str, source: str) -> Dict[str, Any]:
         """Synchronous voice-to-LLM-to-action-to-TTS handler used by voice threads."""
         if not self.llm.is_running():
             profile = self._active_profile()
-            llama_bin = self.setup.find_binary("llama-server")
-            preferred_id = self._settings.get("selected_model_id") or profile.recommended_model_id
-            model_path = self.setup.resolve_model_path(preferred_id)
-            start_res = self.llm.start(llama_bin, model_path, profile)
+            ollama_bin = self.setup.find_binary("ollama")
+            preferred_tag = self._settings.get("selected_model_id") or profile.recommended_model_id
+            start_res = self.llm.start(ollama_bin, preferred_tag, profile)
             if not start_res.get("ok"):
-                return {"ok": False, "error": start_res.get("error", "llama-server unavailable")}
+                return {"ok": False, "error": start_res.get("error", "Local Ollama unavailable")}
 
         res = self.llm.chat_completion(
             user_message=transcript,
@@ -300,12 +307,12 @@ class Plugin:
         return {"ok": True, "selected_model_id": self._settings["selected_model_id"]}
 
     async def start_llm_server(self) -> Dict[str, Any]:
-        self._ensure_initialized()
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
         profile = self._active_profile()
-        llama_bin = self.setup.find_binary("llama-server")
-        preferred_id = self._settings.get("selected_model_id") or profile.recommended_model_id
-        model_path = self.setup.resolve_model_path(preferred_id)
-        return self.llm.start(llama_bin, model_path, profile)
+        ollama_bin = self.setup.find_binary("ollama")
+        preferred_tag = self._settings.get("selected_model_id") or profile.recommended_model_id
+        return await asyncio.to_thread(self.llm.start, ollama_bin, preferred_tag, profile)
 
     async def stop_llm_server(self) -> Dict[str, Any]:
         self._ensure_initialized()
