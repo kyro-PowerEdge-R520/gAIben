@@ -195,9 +195,9 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
         enabled["Computer"] = True
         enabled["Steam"] = True
 
-        self.assertEqual(match_wake_word("Hey Gabe N cap fps to 40", enabled), ("Hey, GabeN", "cap fps to 40"))
-        self.assertEqual(match_wake_word("hey, gaben! lower volume", enabled), ("Hey, GabeN", "lower volume"))
-        self.assertEqual(match_wake_word("Hey Steam enable FSR", enabled), ("Hey, Steam", "enable fsr"))
+        self.assertEqual(match_wake_word("Hey Gabe N cap fps to 40", enabled), ("Hey GabeN", "cap fps to 40"))
+        self.assertEqual(match_wake_word("hey, gaben! lower volume", enabled), ("Hey GabeN", "lower volume"))
+        self.assertEqual(match_wake_word("Hey Steam enable FSR", enabled), ("Hey Steam", "enable fsr"))
         self.assertEqual(match_wake_word("Computer what is my battery", enabled), ("Computer", "what is my battery"))
         self.assertEqual(match_wake_word("random gameplay chatter", enabled), (None, ""))
 
@@ -213,11 +213,15 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
             self.assertEqual(env["OLLAMA_HOST"], "127.0.0.1:11434")
             self.assertNotIn("0.0.0.0", env["OLLAMA_HOST"])
 
-            # Verify tier keep_alive values
+            # Verify tier keep_alive values and Qwen 3.5 / Gemma 4 default tags
             self.assertEqual(MODE_PROFILES["feather"].ollama_keep_alive, "60s")
+            self.assertEqual(MODE_PROFILES["feather"].recommended_model_id, "qwen3.5:2b")
             self.assertEqual(MODE_PROFILES["portable"].ollama_keep_alive, "120s")
+            self.assertEqual(MODE_PROFILES["portable"].recommended_model_id, "qwen3.5:4b")
             self.assertEqual(MODE_PROFILES["balanced"].ollama_keep_alive, "-1")
+            self.assertEqual(MODE_PROFILES["balanced"].recommended_model_id, "qwen3.5:9b")
             self.assertEqual(MODE_PROFILES["overdrive"].ollama_keep_alive, "-1")
+            self.assertEqual(MODE_PROFILES["overdrive"].recommended_model_id, "gemma4:26b")
 
             # Verify plugin-local ollama detection works when placed in runtime_dir/bin/ollama
             local_bin_dir = os.path.join(tmp, "bin")

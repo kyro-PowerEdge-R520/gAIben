@@ -7,10 +7,10 @@ Constraints enforced:
 - Game audio ducking via `wpctl` is gated by `audio_control`.
 - Supports all 6 toggleable wake words with fuzzy/phonetic normalization for
   "GabeN" / "Gabe N" / "Gaben":
-    1. Hey, Steam
+    1. Hey Steam
     2. Steam
     3. Computer
-    4. Hey, GabeN
+    4. Hey GabeN
     5. Hey Gabe
     6. Gabe
 - Runs wake-word listening on a single low-priority background thread (`Nice=15`).
@@ -42,29 +42,29 @@ from py_modules.tts_pipeline import duck_audio_if_permitted
 
 
 WAKE_WORDS: List[str] = [
-    "Hey, Steam",
+    "Hey Steam",
     "Steam",
     "Computer",
-    "Hey, GabeN",
+    "Hey GabeN",
     "Hey Gabe",
     "Gabe",
 ]
 
 DEFAULT_WAKE_WORD_CONFIG: Dict[str, bool] = {
-    "Hey, Steam": True,
+    "Hey Steam": True,
     "Steam": False,
     "Computer": False,
-    "Hey, GabeN": True,
+    "Hey GabeN": True,
     "Hey Gabe": True,
     "Gabe": False,
 }
 
 # Phonetic / fuzzy normalization variants for each canonical wake word
 _WAKE_VARIANTS: Dict[str, List[str]] = {
-    "Hey, Steam": ["hey steam", "hey steem", "a steam"],
+    "Hey Steam": ["hey steam", "hey steem", "a steam"],
     "Steam": ["steam", "steem"],
     "Computer": ["computer", "komputer"],
-    "Hey, GabeN": ["hey gaben", "hey gabe n", "hey gayben", "hey gaybin", "hey gabin", "hey gabe newell"],
+    "Hey GabeN": ["hey gaben", "hey gabe n", "hey gayben", "hey gaybin", "hey gabin", "hey gabe newell"],
     "Hey Gabe": ["hey gabe", "hey gayb", "a gabe"],
     "Gabe": ["gabe", "gaben", "gabe n", "gayben", "gabin"],
 }
@@ -80,7 +80,7 @@ def match_wake_word(transcript: str, enabled_map: Dict[str, bool]) -> Tuple[Opti
     """Match an enabled wake word in `transcript` using fuzzy/phonetic normalization.
 
     Returns `(matched_canonical_wake_word, remaining_command_text)`.
-    Checks longer phrases first (e.g., "Hey, GabeN" before "Gabe").
+    Checks longer phrases first (e.g., "Hey GabeN" before "Gabe").
     """
     norm = normalize_transcript(transcript)
     if not norm:
@@ -176,10 +176,15 @@ class VoicePipeline:
     def load_wake_words(self, saved: Optional[Dict[str, bool]]) -> None:
         if not isinstance(saved, dict):
             return
+        legacy_map = {"Hey, Steam": "Hey Steam", "Hey, GabeN": "Hey GabeN", "Hey, Gabe": "Hey Gabe"}
+        normalized: Dict[str, bool] = {}
+        for k, v in saved.items():
+            if isinstance(v, bool):
+                normalized[legacy_map.get(k, k)] = v
         with self._lock:
             for w in WAKE_WORDS:
-                if w in saved and isinstance(saved[w], bool):
-                    self._wake_config[w] = saved[w]
+                if w in normalized:
+                    self._wake_config[w] = normalized[w]
 
     def get_status(self) -> Dict[str, Any]:
         with self._lock:

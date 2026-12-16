@@ -616,7 +616,7 @@ class LLMManager:
         with self._lock:
             self._last_activity = time.time()
             profile = self._active_profile
-            model_tag = self._active_model or (profile.recommended_model_id if profile else "qwen2.5:3b")
+            model_tag = self._active_model or (profile.recommended_model_id if profile else "qwen3.5:4b")
 
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt(gaben_persona)},

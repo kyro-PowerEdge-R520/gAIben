@@ -3,10 +3,10 @@ import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/u
 import { useGaibenStatus } from "../hooks/useGaibenStatus";
 
 const WAKE_WORD_LIST = [
-  "Hey, Steam",
+  "Hey Steam",
   "Steam",
   "Computer",
-  "Hey, GabeN",
+  "Hey GabeN",
   "Hey Gabe",
   "Gabe",
 ];

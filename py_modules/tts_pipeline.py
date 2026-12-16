@@ -128,15 +128,19 @@ class TTSPipeline:
 
         piper_bin = self._setup.find_binary("piper")
         if not piper_bin:
-            return {"ok": False, "error": "Piper binary not found. Download it in Model Setup."}
+            return {
+                "ok": False,
+                "error": "Piper binary not found. Click 'Download Local Runtime & Selected Model' in Model Setup.",
+            }
 
         onnx_path, config_path, voice_label = self.resolve_voice()
         if not onnx_path or not config_path:
             return {
                 "ok": False,
                 "error": (
-                    "No local Piper voice model found. Download the fallback voice in Model Setup "
-                    f"or drop a custom GabeN .onnx + .onnx.json into {self._setup.gaben_voice_dir}"
+                    f"Piper binary is ready, but no local .onnx + .onnx.json voice model was found in "
+                    f"{self._setup.default_voice_dir} or {self._setup.gaben_voice_dir}. "
+                    "Click 'Download Local Runtime & Selected Model' in Model Setup."
                 ),
             }
 

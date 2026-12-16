@@ -303,7 +303,7 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
             <PanelSectionRow>
               <div style={{ fontSize: "12px", opacity: 0.9, width: "100%" }}>
                 Install local <code>ollama</code> (or reuse your system Ollama), <code>piper</code>,
-                and pull <code>{hwInfo?.active_profile.recommended_model_id || "qwen2.5:7b"}</code>{" "}
+                and pull <code>{hwInfo?.active_profile.recommended_model_id || "qwen3.5:9b"}</code>{" "}
                 for <strong>{hwInfo?.active_profile.label || "your hardware"}</strong>.
               </div>
             </PanelSectionRow>
@@ -312,8 +312,11 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
               <PanelSectionRow>
                 <div style={{ fontSize: "11px", opacity: 0.8, width: "100%" }}>
                   Binaries: ollama ({setupStatus.binaries.ollama ? setupStatus.ollama_source : "Missing"}) •
-                  whisper-cli ({setupStatus.binaries.whisper_cli ? "OK" : "Optional"}) • piper (
-                  {setupStatus.binaries.piper ? "OK" : "Missing"})
+                  piper ({setupStatus.binaries.piper ? "OK" : "Missing"}) • voice (
+                  {setupStatus.fallback_voice.detected || setupStatus.gaben_voice.detected
+                    ? "OK"
+                    : "Missing"}
+                  )
                 </div>
               </PanelSectionRow>
             )}
@@ -330,8 +333,16 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
 
             {dl?.error && !dl.running && (
               <PanelSectionRow>
-                <div style={{ fontSize: "11px", color: "var(--gaiben-danger)" }}>
-                  Download error: {dl.error}
+                <div style={{ fontSize: "11px", color: "var(--gaiben-danger)", wordBreak: "break-word" }}>
+                  Download failed: {dl.error}
+                </div>
+              </PanelSectionRow>
+            )}
+
+            {!dl?.error && !dl?.running && dl?.status_message && (
+              <PanelSectionRow>
+                <div style={{ fontSize: "11px", color: "var(--gaiben-success)", wordBreak: "break-word" }}>
+                  {dl.status_message}
                 </div>
               </PanelSectionRow>
             )}

@@ -121,10 +121,12 @@ export interface DownloadProgress {
   running: boolean;
   current_item: string;
   completed_items: string[];
+  skipped_items?: string[];
   failed_item: string;
   bytes_downloaded: number;
   total_bytes: number;
   percent: number;
+  status_message?: string;
   error: string;
 }
 

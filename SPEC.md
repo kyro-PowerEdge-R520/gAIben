@@ -59,10 +59,10 @@ Implement `py_modules/hardware_detect.py` to inspect the host automatically on s
 
 Support both **Push-to-Talk** (`evdev` controller chord, e.g., `Steam + L4`, plus a QAM button) and **Local Wake-Word Detection** (gated by BOTH `mic_access` and `wake_word_listening`):
 - Supported wake words (individually toggleable in the QAM, with fuzzy/phonetic normalization for "GabeN" / "Gabe N" / "Gaben"):
-  1. `Hey, Steam`
+  1. `Hey Steam`
   2. `Steam`
   3. `Computer`
-  4. `Hey, GabeN`
+  4. `Hey GabeN`
   5. `Hey Gabe`
   6. `Gabe`
 - Run wake-word listening on a single low-priority background thread (`Nice=15`) using local `openWakeWord` (or lightweight local VAD + `whisper.cpp` tiny phrase matching) so it never touches the network or steals GPU cycles.
@@ -80,7 +80,7 @@ Organize the repository cleanly:
   - `permissions.py` — `permissions.json` manager, deny-by-default schema, and `@require_permission("...")` decorator.
   - `audit.py` — Thread-safe audit logger (ring buffer + JSONL persistence + redaction of any sensitive paths).
   - `llm_manager.py` — Manages the local `llama-server` sidecar (`127.0.0.1:8181`) using flags from the active hardware mode, handles idle auto-unload timers, health checks, OpenAI-compatible `/v1/chat/completions` calls with JSON tool definitions, and an optional **gAIben Persona** toggle (concise, calm, dry deadpan wit so responses stay short and don't ramble over gameplay).
-  - `voice_pipeline.py` — `evdev` controller chord push-to-talk listener, local wake-word listener (`Hey, Steam`, `Steam`, `Computer`, `Hey, GabeN`, `Hey Gabe`, `Gabe`), PipeWire mic recording (`pw-record`), PipeWire game audio ducking (`wpctl`), and `whisper.cpp` transcription.
+  - `voice_pipeline.py` — `evdev` controller chord push-to-talk listener, local wake-word listener (`Hey Steam`, `Steam`, `Computer`, `Hey GabeN`, `Hey Gabe`, `Gabe`), PipeWire mic recording (`pw-record`), PipeWire game audio ducking (`wpctl`), and `whisper.cpp` transcription.
   - `tts_pipeline.py` — Local **Piper TTS** engine that synthesizes gAIben's responses to a temporary WAV file and plays them via `pw-play` while temporarily ducking game audio (if `audio_control` is enabled). Automatically loads a custom GabeN voice model from `decky.DECKY_PLUGIN_RUNTIME_DIR/voices/gaben/` (`.onnx` + `.onnx.json`) when present, falling back to a default local Piper male voice if not yet installed.
   - `vision_capture.py` — On-demand single-frame capture from the `gamescope` PipeWire video node via GStreamer (`gst-launch-1.0 pipewiresrc`), immediately releasing the stream after grabbing 1 frame.
   - `actions.py` — Tool-calling action router mapping validated LLM tool calls to `gamescope-dbus` (`busctl`), PipeWire (`wpctl`), and optional sandboxed internet research.
@@ -88,7 +88,7 @@ Organize the repository cleanly:
 - `src/`
   - `index.tsx` — Main QAM plugin registration (`definePlugin`) for **gAIben** and tabbed/sectioned navigation.
   - `api.ts` — Strongly typed `@decky/api` `callable` wrappers for every `main.py` method.
-  - `components/StatusAndVoice.tsx` — Sidecar status indicator, detected hardware badge, Push-to-Talk button, active wake-word toggles (`Hey, Steam`, `Steam`, `Computer`, `Hey, GabeN`, `Hey Gabe`, `Gabe`), live transcript box, pending action confirmation cards, and a "Test gAIben Voice" button.
+  - `components/StatusAndVoice.tsx` — Sidecar status indicator, detected hardware badge, Push-to-Talk button, active wake-word toggles (`Hey Steam`, `Steam`, `Computer`, `Hey GabeN`, `Hey Gabe`, `Gabe`), live transcript box, pending action confirmation cards, and a "Test gAIben Voice" button.
   - `components/SuggestionsPanel.tsx` — Context-aware proactive suggestions (reads active Steam AppID & basic system stats) with one-tap apply buttons.
   - `components/PermissionsChecklist.tsx` — Granular permission toggles with clear plain-English explanations and warnings.
   - `components/AuditLogView.tsx` — Scrollable, filterable live log of every wake-word trigger, action, command, TTS utterance, and blocked permission attempt, plus a "Clear Log" button.
@@ -113,7 +113,7 @@ All capability flags MUST default to `false`:
     }
 
 - `mic_access`: Allows PipeWire microphone capture and `whisper.cpp` transcription.
-- `wake_word_listening`: Allows passive local listening for enabled wake words (`Hey, Steam`, `Steam`, `Computer`, `Hey, GabeN`, `Hey Gabe`, `Gabe`). Requires `mic_access` to also be `true`.
+- `wake_word_listening`: Allows passive local listening for enabled wake words (`Hey Steam`, `Steam`, `Computer`, `Hey GabeN`, `Hey Gabe`, `Gabe`). Requires `mic_access` to also be `true`.
 - `tts_output`: Allows local Piper TTS voice synthesis and PipeWire audio playback for gAIben's spoken replies.
 - `screen_vision`: Allows grabbing a single frame from the `gamescope` PipeWire node when the user asks a visual question.
 - `gamescope_control`: Allows runtime `gamescope-dbus` calls (FPS cap, FSR toggle, sharpness, HDR).
@@ -159,7 +159,7 @@ Execute the build in these exact phases. After completing each phase, run linter
 - Implement active Steam AppID / basic telemetry reading (gated by `system_telemetry`) and `src/components/SuggestionsPanel.tsx`.
 
 ### Phase 4: Push-to-Talk, Wake Words, Local GabeN TTS & Zero-Hook Vision
-- Implement `py_modules/voice_pipeline.py` with both `evdev` push-to-talk (configurable controller chord + QAM button) and local wake-word listening for `Hey, Steam`, `Steam`, `Computer`, `Hey, GabeN`, `Hey Gabe`, and `Gabe`, plus `pw-record`, `wpctl` audio ducking, and `whisper.cpp` transcription—strictly gated by `mic_access`, `wake_word_listening`, and `audio_control`.
+- Implement `py_modules/voice_pipeline.py` with both `evdev` push-to-talk (configurable controller chord + QAM button) and local wake-word listening for `Hey Steam`, `Steam`, `Computer`, `Hey GabeN`, `Hey Gabe`, and `Gabe`, plus `pw-record`, `wpctl` audio ducking, and `whisper.cpp` transcription—strictly gated by `mic_access`, `wake_word_listening`, and `audio_control`.
 - Implement `py_modules/tts_pipeline.py` using local `piper` + `pw-play` (gated by `tts_output`, with optional `audio_control` ducking) to speak gAIben's replies using the custom GabeN `.onnx` voice model when present.
 - Implement `py_modules/vision_capture.py` for single-frame PipeWire capture from `gamescope`—strictly gated by `screen_vision`.
 - Build `src/components/StatusAndVoice.tsx` (including the detected hardware badge, wake-word toggles, and "Test gAIben Voice" button) and connect everything in `src/index.tsx`.

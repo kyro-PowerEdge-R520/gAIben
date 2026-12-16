@@ -286,6 +286,18 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
             <PanelSectionRow>
               <div style={{ fontSize: "11px", width: "100%", opacity: 0.9 }}>
                 <div>
+                  Fallback Piper Voice:{" "}
+                  <strong
+                    style={{
+                      color: setupStatus.fallback_voice.detected
+                        ? "var(--gaiben-success)"
+                        : "var(--gaiben-warning)",
+                    }}
+                  >
+                    {setupStatus.fallback_voice.detected ? "OK (en_US-ryan-medium)" : "Missing"}
+                  </strong>
+                </div>
+                <div style={{ marginTop: "2px" }}>
                   Custom GabeN Voice:{" "}
                   <strong
                     style={{
@@ -336,8 +348,36 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
 
         {dl?.error && !dl.running && (
           <PanelSectionRow>
-            <div style={{ fontSize: "11px", color: "var(--gaiben-danger)" }}>
-              Download error: {dl.error}
+            <div
+              style={{
+                fontSize: "11px",
+                padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface-subtle)",
+                color: "var(--gaiben-danger)",
+                width: "100%",
+                wordBreak: "break-word",
+              }}
+            >
+              Download failed: {dl.error}
+            </div>
+          </PanelSectionRow>
+        )}
+
+        {!dl?.error && !dl?.running && dl?.status_message && (
+          <PanelSectionRow>
+            <div
+              style={{
+                fontSize: "11px",
+                padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
+                borderRadius: "var(--gaiben-radius-md)",
+                background: "var(--gaiben-bg-surface-subtle)",
+                color: "var(--gaiben-success)",
+                width: "100%",
+                wordBreak: "break-word",
+              }}
+            >
+              {dl.status_message}
             </div>
           </PanelSectionRow>
         )}
@@ -353,7 +393,7 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
             </ButtonItem>
           ) : (
             <ButtonItem layout="below" onClick={handleDownloadRecommended}>
-              Download Local Runtime & Recommended Model
+              Download Local Runtime & Selected Model
             </ButtonItem>
           )}
         </PanelSectionRow>

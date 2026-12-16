@@ -49,10 +49,10 @@ You can keep **Auto** or override the mode anytime in **Model & Hardware Setup**
 
 | Mode | Target Hardware | Recommended Model | `llama-server` Flags | Idle Auto-Unload |
 | :--- | :--- | :--- | :--- | :--- |
-| **Feather** *(Ultra Lightweight)* | 16 GB handhelds (Steam Deck, base ROG Ally, 16 GB Legion Go) | Qwen 3.5 0.8B / 2B (Q4_K_M) | `-ngl 0 -t 2 -c 1024` (CPU-only) | 60 seconds |
-| **Portable** *(Lightweight)* | 24–32 GB handhelds (ROG Ally X, 32 GB Legion Go S / Go 2) | Gemma 4 E2B (Q4_0) or Qwen 3.5 4B | `-ngl 0 -t 4 -c 2048` (CPU-only) | 120 seconds |
-| **Balanced** *(Medium)* | Desktop/laptop with 8–12 GB dedicated VRAM | Gemma 4 E4B (Q4_0) or Qwen 3.5 4B | `-ngl 99 -c 4096` (GPU offload) | Disabled (resident) |
-| **Overdrive** *(Advanced)* | High-end desktop with 16 GB+ dedicated VRAM | Qwen 3.5 9B or Gemma 4 E4B (Q8_0) + vision | `-ngl 99 -c 8192` (Full GPU offload) | Disabled (resident) |
+| **Feather** *(Ultra Lightweight)* | 16 GB handhelds (Steam Deck, base ROG Ally, 16 GB Legion Go) | `qwen3.5:2b` (or `qwen3.5:0.8b`) | `num_ctx: 1024`, CPU-only | 60 seconds |
+| **Portable** *(Lightweight)* | 24–32 GB handhelds (ROG Ally X, 32 GB Legion Go S / Go 2) | `qwen3.5:4b` (or `gemma4:e2b`) | `num_ctx: 2048`, CPU-only | 120 seconds |
+| **Balanced** *(Medium)* | Desktop/laptop with 8–12 GB dedicated VRAM | `qwen3.5:9b` (or `gemma4:12b`, `gemma4:e4b`) | `num_ctx: 4096`, GPU offload | Disabled (resident) |
+| **Overdrive** *(Advanced)* | High-end desktop with 16 GB+ dedicated VRAM | `gemma4:26b` (or `qwen3.5:27b`) | `num_ctx: 8192`, full GPU offload | Disabled (resident) |
 
 ---
 
@@ -61,10 +61,10 @@ You can keep **Auto** or override the mode anytime in **Model & Hardware Setup**
 - **Push-to-Talk (PTT):** Trigger via the **Push-to-Talk** button in the QAM or the `evdev` controller chord (`Steam + L4`). Requires `mic_access` enabled.
 - **Local Wake Words:** Runs on a single low-priority background thread (`Nice=15`) using local VAD + `whisper.cpp` tiny phrase matching. Requires **both** `mic_access` and `wake_word_listening` enabled.
 - All 6 wake words can be toggled individually in **Status & Voice** (with fuzzy/phonetic normalization for `"GabeN"` / `"Gabe N"` / `"Gaben"`):
-  1. `Hey, Steam`
+  1. `Hey Steam`
   2. `Steam`
   3. `Computer`
-  4. `Hey, GabeN`
+  4. `Hey GabeN`
   5. `Hey Gabe`
   6. `Gabe`
 

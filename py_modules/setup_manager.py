@@ -124,38 +124,82 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         relative_path="voices/default/en_US-ryan-medium.onnx.json",
         size_mb=1,
     ),
-    # Ollama Model Tiers
+    # Ollama Model Tiers (Qwen 3.5 & Gemma 4 — natively multimodal + tool-calling)
+    # Feather
     DownloadableArtifact(
-        id="qwen2.5:1.5b",
-        name="Qwen 2.5 1.5B — Feather",
+        id="qwen3.5:2b",
+        name="Qwen 3.5 2B — Feather (Default)",
         category="ollama_model",
         tier="feather",
-        ollama_tag="qwen2.5:1.5b",
-        size_mb=986,
+        ollama_tag="qwen3.5:2b",
+        size_mb=1500,
     ),
     DownloadableArtifact(
-        id="qwen2.5:3b",
-        name="Qwen 2.5 3B — Portable",
+        id="qwen3.5:0.8b",
+        name="Qwen 3.5 0.8B — Feather (Ultra-Light)",
+        category="ollama_model",
+        tier="feather",
+        ollama_tag="qwen3.5:0.8b",
+        size_mb=600,
+    ),
+    # Portable
+    DownloadableArtifact(
+        id="qwen3.5:4b",
+        name="Qwen 3.5 4B — Portable (Default)",
         category="ollama_model",
         tier="portable",
-        ollama_tag="qwen2.5:3b",
-        size_mb=1920,
+        ollama_tag="qwen3.5:4b",
+        size_mb=2700,
     ),
     DownloadableArtifact(
-        id="qwen2.5:7b",
-        name="Qwen 2.5 7B — Balanced",
+        id="gemma4:e2b",
+        name="Gemma 4 E2B — Portable",
+        category="ollama_model",
+        tier="portable",
+        ollama_tag="gemma4:e2b",
+        size_mb=2200,
+    ),
+    # Balanced
+    DownloadableArtifact(
+        id="qwen3.5:9b",
+        name="Qwen 3.5 9B — Balanced (Default)",
         category="ollama_model",
         tier="balanced",
-        ollama_tag="qwen2.5:7b",
-        size_mb=4680,
+        ollama_tag="qwen3.5:9b",
+        size_mb=5800,
     ),
     DownloadableArtifact(
-        id="qwen2.5:14b",
-        name="Qwen 2.5 14B — Overdrive",
+        id="gemma4:12b",
+        name="Gemma 4 12B — Balanced",
+        category="ollama_model",
+        tier="balanced",
+        ollama_tag="gemma4:12b",
+        size_mb=7500,
+    ),
+    DownloadableArtifact(
+        id="gemma4:e4b",
+        name="Gemma 4 E4B — Balanced (Light)",
+        category="ollama_model",
+        tier="balanced",
+        ollama_tag="gemma4:e4b",
+        size_mb=3600,
+    ),
+    # Overdrive
+    DownloadableArtifact(
+        id="gemma4:26b",
+        name="Gemma 4 26B — Overdrive (Default)",
         category="ollama_model",
         tier="overdrive",
-        ollama_tag="qwen2.5:14b",
-        size_mb=8990,
+        ollama_tag="gemma4:26b",
+        size_mb=16500,
+    ),
+    DownloadableArtifact(
+        id="qwen3.5:27b",
+        name="Qwen 3.5 27B — Overdrive",
+        category="ollama_model",
+        tier="overdrive",
+        ollama_tag="qwen3.5:27b",
+        size_mb=17000,
     ),
 ]
 
@@ -214,10 +258,12 @@ class SetupManager:
             "running": False,
             "current_item": "",
             "completed_items": [],
+            "skipped_items": [],
             "failed_item": "",
             "bytes_downloaded": 0,
             "total_bytes": 0,
             "percent": 0.0,
+            "status_message": "",
             "error": "",
         }
 
@@ -247,7 +293,12 @@ class SetupManager:
                 if fname.endswith(".onnx"):
                     candidate_onnx = os.path.join(self.gaben_voice_dir, fname)
                     candidate_json = f"{candidate_onnx}.json"
-                    if os.path.isfile(candidate_json):
+                    if (
+                        os.path.isfile(candidate_onnx)
+                        and os.path.getsize(candidate_onnx) > 0
+                        and os.path.isfile(candidate_json)
+                        and os.path.getsize(candidate_json) > 0
+                    ):
                         onnx_path = candidate_onnx
                         config_path = candidate_json
                         break
@@ -266,7 +317,12 @@ class SetupManager:
                 if fname.endswith(".onnx"):
                     candidate_onnx = os.path.join(self.default_voice_dir, fname)
                     candidate_json = f"{candidate_onnx}.json"
-                    if os.path.isfile(candidate_json):
+                    if (
+                        os.path.isfile(candidate_onnx)
+                        and os.path.getsize(candidate_onnx) > 0
+                        and os.path.isfile(candidate_json)
+                        and os.path.getsize(candidate_json) > 0
+                    ):
                         onnx_path = candidate_onnx
                         config_path = candidate_json
                         break
@@ -274,6 +330,7 @@ class SetupManager:
             "detected": bool(onnx_path and config_path),
             "onnx_path": onnx_path,
             "config_path": config_path,
+            "expected_dir": self.default_voice_dir,
         }
 
     def _query_ollama_installed_tags(self) -> List[str]:
@@ -333,6 +390,7 @@ class SetupManager:
         with self._lock:
             progress_copy = dict(self._progress)
             progress_copy["completed_items"] = list(self._progress["completed_items"])
+            progress_copy["skipped_items"] = list(self._progress["skipped_items"])
 
         ollama_path, ollama_source = detect_ollama_binary(self._runtime_dir)
         binaries = {
@@ -357,9 +415,25 @@ class SetupManager:
 
     def start_download(self, item_ids: List[str]) -> Dict[str, Any]:
         """Start an explicit user-triggered background download/pull of catalog items."""
-        valid_items = [CATALOG_BY_ID[i] for i in item_ids if i in CATALOG_BY_ID]
+        valid_items: List[DownloadableArtifact] = []
+        skipped: List[str] = []
+        existing_ollama, ollama_source = detect_ollama_binary(self._runtime_dir)
+
+        for item_id in item_ids:
+            item = CATALOG_BY_ID.get(item_id)
+            if item is None:
+                continue
+            # Skip Ollama user-space download cleanly when system or local ollama is already installed
+            if item.category == "ollama_runtime" and existing_ollama:
+                skipped.append(f"ollama ({ollama_source})")
+                continue
+            valid_items.append(item)
+
         if not valid_items:
-            return {"ok": False, "error": "No valid catalog item IDs requested."}
+            return {
+                "ok": False,
+                "error": "Nothing new to download — requested items are already installed.",
+            }
 
         with self._lock:
             if self._progress["running"]:
@@ -369,10 +443,12 @@ class SetupManager:
                 "running": True,
                 "current_item": valid_items[0].name,
                 "completed_items": [],
+                "skipped_items": skipped,
                 "failed_item": "",
                 "bytes_downloaded": 0,
                 "total_bytes": 0,
                 "percent": 0.0,
+                "status_message": "",
                 "error": "",
             }
 
@@ -380,7 +456,7 @@ class SetupManager:
             category="system",
             action="manual_download_started",
             status="ok",
-            details={"items": [i.id for i in valid_items]},
+            details={"items": [i.id for i in valid_items], "skipped": skipped},
         )
 
         self._worker = threading.Thread(
@@ -390,7 +466,7 @@ class SetupManager:
             name="gaiben-setup-downloader",
         )
         self._worker.start()
-        return {"ok": True, "queued": [i.id for i in valid_items]}
+        return {"ok": True, "queued": [i.id for i in valid_items], "skipped": skipped}
 
     def cancel_download(self) -> Dict[str, Any]:
         self._cancel_event.set()
@@ -454,11 +530,13 @@ class SetupManager:
         return select_release_asset_url(release.get("assets") or [], pattern)
 
     def _download_worker(self, items: List[DownloadableArtifact]) -> None:
+        installed_labels: List[str] = []
         try:
             for item in items:
                 if self._cancel_event.is_set():
                     with self._lock:
                         self._progress["error"] = "Cancelled by user."
+                        self._progress["status_message"] = "Download cancelled by user."
                     break
 
                 if item.category == "ollama_runtime":
@@ -468,13 +546,26 @@ class SetupManager:
                 elif item.category == "github_binary":
                     self._download_github_binary(item)
                 else:
-                    self._download_url_to_path(item, item.url)
+                    dest_path = os.path.join(self._runtime_dir, item.relative_path)
+                    if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
+                        with self._lock:
+                            self._progress["skipped_items"].append(item.id)
+                    else:
+                        self._download_url_to_path(item, item.url)
 
+                installed_labels.append(item.id)
                 with self._lock:
                     self._progress["completed_items"].append(item.id)
+
+            if not self._cancel_event.is_set():
+                summary = ", ".join(installed_labels) if installed_labels else "all components verified"
+                with self._lock:
+                    self._progress["percent"] = 100.0
+                    self._progress["status_message"] = f"Setup complete: {summary}"
         except Exception as exc:
             with self._lock:
                 self._progress["error"] = str(exc)
+                self._progress["status_message"] = f"Download failed: {exc}"
             self._audit.log_event(
                 category="system",
                 action="manual_download_failed",
@@ -509,6 +600,15 @@ class SetupManager:
 
         if self._ensure_ollama_running:
             self._ensure_ollama_running()
+            # Give freshly spawned ollama serve a moment to bind 127.0.0.1:11434
+            for _ in range(10):
+                if self._query_ollama_installed_tags() is not None:
+                    try:
+                        req = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/tags", method="GET")
+                        with urllib.request.urlopen(req, timeout=1.0):
+                            break
+                    except (urllib.error.URLError, OSError, TimeoutError):
+                        time.sleep(0.5)
 
         with self._lock:
             self._progress["current_item"] = f"Pulling {item.ollama_tag} via Ollama"

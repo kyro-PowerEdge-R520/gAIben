@@ -121,6 +121,8 @@ export function useModelSetup() {
 
   const handleDownloadRecommended = useCallback(async () => {
     if (!hwInfo) return;
+    const targetModel =
+      llmStatus?.selected_model_id || hwInfo.active_profile.recommended_model_id;
     const items = [
       "ollama-runtime",
       "bin-piper",
@@ -128,17 +130,17 @@ export function useModelSetup() {
       "stt-whisper-tiny-en",
       "voice-fallback-onnx",
       "voice-fallback-json",
-      hwInfo.active_profile.recommended_model_id,
+      targetModel,
     ];
     const res = await startDownload(items);
     toaster.toast({
       title: "gAIben Setup",
       body: res.ok
-        ? `Installing local runtime & pulling ${hwInfo.active_profile.recommended_model_id}...`
+        ? `Installing missing runtime/voice & pulling ${targetModel}...`
         : res.error || "Download failed to start.",
     });
     refreshAll();
-  }, [hwInfo, refreshAll]);
+  }, [hwInfo, llmStatus?.selected_model_id, refreshAll]);
 
   const handleDownloadVoiceOnly = useCallback(async () => {
     const items = [
