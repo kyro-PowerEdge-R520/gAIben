@@ -32,6 +32,7 @@ from py_modules.permissions import (
     require_permission,
 )
 from py_modules.setup_manager import CATALOG_BY_ID, select_release_asset_url
+from py_modules.tts_pipeline import sanitize_piper_config
 from py_modules.voice_pipeline import DEFAULT_WAKE_WORD_CONFIG, match_wake_word
 
 
@@ -357,6 +358,49 @@ class TestEnvUtilsAndReset(unittest.TestCase):
             self.assertIn("out_line", joined)
             self.assertNotIn("AIzaSySecretLoggerKey999999999999", joined)
             self.assertIn("[REDACTED_API_KEY]", joined)
+
+    def test_piper_config_sanitizer_and_xdg_runtime_dir(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = os.path.join(tmp, "en_US-ryan-medium.onnx.json")
+            raw_cfg = {
+                "audio": {"sample_rate": 22050},
+                "phoneme_id_map": {
+                    "_": [0],
+                    "a": [14],
+                    "ɪ": [74],
+                    "aɪ": [161],
+                    "tʃ": [162],
+                    " ": [3],
+                },
+            }
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump(raw_cfg, f, ensure_ascii=False)
+
+            stripped = sanitize_piper_config(cfg_path)
+            self.assertEqual(stripped, 2)
+
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cleaned = json.load(f)
+            pmap = cleaned["phoneme_id_map"]
+            self.assertNotIn("aɪ", pmap)
+            self.assertNotIn("tʃ", pmap)
+            self.assertEqual(pmap["a"], [14])
+            self.assertEqual(pmap["ɪ"], [74])
+            self.assertEqual(pmap["_"], [0])
+            self.assertEqual(pmap[" "], [3])
+
+            # Second pass should strip 0 keys
+            self.assertEqual(sanitize_piper_config(cfg_path), 0)
+
+            # Verify XDG_RUNTIME_DIR is populated when unset
+            env = clean_subprocess_env(
+                base_env={"PATH": "/usr/bin"},
+                runtime_dir=tmp,
+                dir_exists=lambda p: p.startswith("/run/user/"),
+            )
+            self.assertTrue(env.get("XDG_RUNTIME_DIR", "").startswith("/run/user/"))
 
 
 if __name__ == "__main__":

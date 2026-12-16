@@ -11,6 +11,7 @@ Gated by `@require_permission("tts_output")`. Optionally ducks game audio via
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -25,6 +26,53 @@ from py_modules.env_utils import clean_subprocess_env
 from py_modules.logger import get_logger, log_subprocess
 from py_modules.permissions import PermissionManager, require_permission
 from py_modules.setup_manager import SetupManager
+
+
+def sanitize_piper_config(config_path: str) -> int:
+    """Strip multi-codepoint keys (`len(key) != 1`) from `phoneme_id_map` in a Piper `.onnx.json`.
+
+    Older Piper C++ binaries (e.g. 2023.11.14-2) abort with:
+      `Phonemes must be one codepoint (phoneme id map)`
+    when newer Hugging Face voice configs include multi-codepoint keys like `"aɪ"`.
+    Returns the number of keys stripped.
+    """
+    if not config_path or not os.path.isfile(config_path):
+        return 0
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        get_logger().warning("Could not parse Piper config %s: %s", config_path, exc)
+        return 0
+
+    if not isinstance(data, dict):
+        return 0
+    pmap = data.get("phoneme_id_map")
+    if not isinstance(pmap, dict):
+        return 0
+
+    removed_keys = [k for k in pmap.keys() if not isinstance(k, str) or len(k) != 1]
+    if not removed_keys:
+        return 0
+
+    data["phoneme_id_map"] = {
+        k: v for k, v in pmap.items() if isinstance(k, str) and len(k) == 1
+    }
+    tmp_path = f"{config_path}.sanitized.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, config_path)
+        get_logger().info(
+            "Sanitized Piper config %s: stripped %d multi-codepoint phoneme_id_map keys (%r)",
+            config_path,
+            len(removed_keys),
+            removed_keys[:12],
+        )
+        return len(removed_keys)
+    except OSError as exc:
+        get_logger().error("Failed to write sanitized Piper config %s: %s", config_path, exc)
+        return 0
 
 
 def _get_wpctl_volume() -> Optional[float]:
@@ -150,10 +198,11 @@ class TTSPipeline:
             return {"ok": False, "error": "pw-play (PipeWire) not found on system."}
 
         with self._speak_lock:
+            sanitize_piper_config(config_path)
             fd, wav_path = tempfile.mkstemp(prefix="gaiben_tts_", suffix=".wav")
             os.close(fd)
             piper_dir = os.path.dirname(os.path.abspath(piper_bin))
-            piper_env = clean_subprocess_env()
+            piper_env = clean_subprocess_env(runtime_dir=self._setup._runtime_dir)
             prev_ld = piper_env.get("LD_LIBRARY_PATH", "")
             piper_env["LD_LIBRARY_PATH"] = f"{piper_dir}:{prev_ld}" if prev_ld else piper_dir
 
@@ -235,7 +284,7 @@ class TTSPipeline:
                     )
                     return {"ok": False, "error": f"Piper synthesis failed: {readable_err}"}
 
-                play_env = clean_subprocess_env()
+                play_env = clean_subprocess_env(runtime_dir=self._setup._runtime_dir)
                 with duck_audio_if_permitted(self.permissions, self._audit):
                     play = subprocess.run(
                         play_cmd,

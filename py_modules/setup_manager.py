@@ -900,6 +900,11 @@ class SetupManager:
         if item.category in ("ollama_runtime", "github_binary") and os.path.isfile(dest_path):
             os.chmod(dest_path, 0o755)
 
+        if dest_path.endswith(".onnx.json") and os.path.isfile(dest_path):
+            from py_modules.tts_pipeline import sanitize_piper_config
+
+            sanitize_piper_config(dest_path)
+
         parent_dir = os.path.dirname(dest_path)
         top_entries = sorted(os.listdir(parent_dir))[:25] if os.path.isdir(parent_dir) else []
         get_logger().info(

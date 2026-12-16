@@ -233,7 +233,7 @@ class VoicePipeline:
             "s16",
             wav_path,
         ]
-        rec_env = clean_subprocess_env()
+        rec_env = clean_subprocess_env(runtime_dir=self._setup._runtime_dir)
         try:
             proc = subprocess.Popen(
                 cmd,
