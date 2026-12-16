@@ -26,7 +26,12 @@ from py_modules.hardware_detect import (
     get_all_mode_profiles,
     resolve_mode_profile,
 )
-from py_modules.llm_manager import LLMManager
+from py_modules.llm_manager import (
+    GEMINI_MODELS,
+    VALID_GEMINI_MODEL_IDS,
+    VALID_PROVIDERS,
+    LLMManager,
+)
 from py_modules.permissions import PermissionDeniedError, PermissionManager
 from py_modules.setup_manager import SetupManager
 from py_modules.tts_pipeline import TTSPipeline
@@ -52,7 +57,11 @@ class Plugin:
         self._settings: Dict[str, Any] = self._load_settings()
 
         self.setup = SetupManager(self._runtime_dir, audit_logger=self.audit)
-        self.llm = LLMManager(audit_logger=self.audit, runtime_dir=self._runtime_dir)
+        self.llm = LLMManager(
+            audit_logger=self.audit,
+            runtime_dir=self._runtime_dir,
+            permissions=self.permissions,
+        )
         self.setup.set_ensure_ollama_callback(self._ensure_ollama_running_sync)
         self.vision = VisionCapture(self.permissions, audit_logger=self.audit)
         self.tts = TTSPipeline(self.permissions, self.setup, audit_logger=self.audit)
@@ -74,6 +83,9 @@ class Plugin:
         return {
             "setup_completed": False,
             "mode_override": "auto",
+            "llm_provider": "ollama",
+            "gemini_model": "gemini-4-hydrogen",
+            "gemini_api_key": "",
             "gaben_persona": True,
             "selected_model_id": "",
             "wake_words": None,
@@ -96,9 +108,19 @@ class Plugin:
             tmp_path = f"{self._settings_path}.tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, indent=2)
+            os.chmod(tmp_path, 0o600)
             os.replace(tmp_path, self._settings_path)
         except OSError:
             pass
+
+    @staticmethod
+    def _mask_api_key(key: str) -> str:
+        k = (key or "").strip()
+        if not k:
+            return ""
+        if len(k) <= 8:
+            return "••••"
+        return f"{k[:4]}••••{k[-4:]}"
 
     def _active_profile(self):
         return resolve_mode_profile(self._settings.get("mode_override", "auto"), self.hardware)
@@ -112,7 +134,8 @@ class Plugin:
 
     def _handle_voice_transcript_sync(self, transcript: str, source: str) -> Dict[str, Any]:
         """Synchronous voice-to-LLM-to-action-to-TTS handler used by voice threads."""
-        if not self.llm.is_running():
+        provider = str(self._settings.get("llm_provider", "ollama")).strip().lower()
+        if provider == "ollama" and not self.llm.is_running():
             profile = self._active_profile()
             ollama_bin = self.setup.find_binary("ollama")
             preferred_tag = self._settings.get("selected_model_id") or profile.recommended_model_id
@@ -120,10 +143,17 @@ class Plugin:
             if not start_res.get("ok"):
                 return {"ok": False, "error": start_res.get("error", "Local Ollama unavailable")}
 
-        res = self.llm.chat_completion(
-            user_message=transcript,
-            gaben_persona=bool(self._settings.get("gaben_persona", True)),
-        )
+        try:
+            res = self.llm.chat_completion(
+                user_message=transcript,
+                gaben_persona=bool(self._settings.get("gaben_persona", True)),
+                provider=provider,
+                gemini_api_key=str(self._settings.get("gemini_api_key", "")),
+                gemini_model=str(self._settings.get("gemini_model", "gemini-4-hydrogen")),
+            )
+        except PermissionDeniedError as exc:
+            return {"ok": False, "denied": True, "error": str(exc)}
+
         if not res.get("ok"):
             return res
 
@@ -278,9 +308,77 @@ class Plugin:
         if not getattr(self, "_initialized", False):
             await asyncio.to_thread(self._ensure_initialized)
         status = await asyncio.to_thread(self.llm.get_status)
+        api_key = str(self._settings.get("gemini_api_key", "")).strip()
+        status["provider"] = str(self._settings.get("llm_provider", "ollama"))
+        status["gemini_model"] = str(self._settings.get("gemini_model", "gemini-4-hydrogen"))
+        status["gemini_models"] = GEMINI_MODELS
+        status["gemini_api_key_set"] = bool(api_key)
+        status["gemini_api_key_masked"] = self._mask_api_key(api_key)
+        status["cloud_llm_permitted"] = self.permissions.is_enabled("cloud_llm")
+        status["settings_path"] = self._settings_path
         status["gaben_persona"] = bool(self._settings.get("gaben_persona", True))
         status["selected_model_id"] = self._settings.get("selected_model_id", "")
         return status
+
+    async def set_llm_provider(self, provider: str) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        norm = (provider or "ollama").strip().lower()
+        if norm not in VALID_PROVIDERS:
+            return {"ok": False, "error": f"Invalid provider '{provider}'. Use 'ollama' or 'gemini'."}
+        self._settings["llm_provider"] = norm
+        self._save_settings()
+        self.audit.log_event(
+            category="llm",
+            action="set_llm_provider",
+            status="ok",
+            details={"provider": norm},
+        )
+        return {"ok": True, "provider": norm}
+
+    async def set_gemini_model(self, model: str) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        norm = (model or "").strip()
+        if norm not in VALID_GEMINI_MODEL_IDS:
+            return {"ok": False, "error": f"Unsupported Gemini model '{model}'."}
+        self._settings["gemini_model"] = norm
+        self._save_settings()
+        self.audit.log_event(
+            category="llm",
+            action="set_gemini_model",
+            status="ok",
+            details={"gemini_model": norm},
+        )
+        return {"ok": True, "gemini_model": norm}
+
+    async def set_gemini_api_key(self, api_key: str) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        cleaned = (api_key or "").strip()
+        self._settings["gemini_api_key"] = cleaned
+        self._save_settings()
+        self.audit.log_event(
+            category="llm",
+            action="set_gemini_api_key",
+            status="ok",
+            details={"configured": bool(cleaned)},
+        )
+        return {
+            "ok": True,
+            "gemini_api_key_set": bool(cleaned),
+            "gemini_api_key_masked": self._mask_api_key(cleaned),
+        }
+
+    async def test_gemini_connection(self) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        api_key = str(self._settings.get("gemini_api_key", ""))
+        model = str(self._settings.get("gemini_model", "gemini-4-hydrogen"))
+        try:
+            return await asyncio.to_thread(self.llm.test_gemini_connection, api_key, model)
+        except PermissionDeniedError as exc:
+            return {"ok": False, "denied": True, "error": str(exc)}
 
     async def set_gaben_persona(self, enabled: bool) -> Dict[str, Any]:
         self._ensure_initialized()

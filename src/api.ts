@@ -56,6 +56,7 @@ export interface PermissionsMap {
   audio_control: boolean;
   system_telemetry: boolean;
   internet_research: boolean;
+  cloud_llm: boolean;
   require_confirmation: boolean;
 }
 
@@ -78,6 +79,11 @@ export interface AuditEvent {
   details: Record<string, unknown>;
 }
 
+export interface GeminiModelOption {
+  id: string;
+  label: string;
+}
+
 export interface LLMStatus {
   running: boolean;
   healthy: boolean;
@@ -91,6 +97,13 @@ export interface LLMStatus {
   keep_alive: string;
   idle_unload_seconds: number;
   idle_elapsed_seconds: number;
+  provider: "ollama" | "gemini";
+  gemini_model: string;
+  gemini_models: GeminiModelOption[];
+  gemini_api_key_set: boolean;
+  gemini_api_key_masked: string;
+  cloud_llm_permitted: boolean;
+  settings_path: string;
   gaben_persona: boolean;
   selected_model_id: string;
 }
@@ -212,6 +225,22 @@ export const clearAuditLog = callable<[], { ok: boolean }>("clear_audit_log");
 
 // Phase 2 RPCs
 export const getLLMStatus = callable<[], LLMStatus>("get_llm_status");
+export const setLLMProvider = callable<
+  [provider: "ollama" | "gemini"],
+  { ok: boolean; error?: string; provider?: string }
+>("set_llm_provider");
+export const setGeminiModel = callable<
+  [model: string],
+  { ok: boolean; error?: string; gemini_model?: string }
+>("set_gemini_model");
+export const setGeminiApiKey = callable<
+  [api_key: string],
+  { ok: boolean; gemini_api_key_set: boolean; gemini_api_key_masked: string }
+>("set_gemini_api_key");
+export const testGeminiConnection = callable<
+  [],
+  { ok: boolean; denied?: boolean; error?: string; model?: string; reply?: string }
+>("test_gemini_connection");
 export const setGabenPersona = callable<[enabled: boolean], { ok: boolean; gaben_persona: boolean }>(
   "set_gaben_persona"
 );

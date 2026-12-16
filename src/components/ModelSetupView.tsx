@@ -1,13 +1,25 @@
-import { FC } from "react";
+import { FC, useState } from "react";
 import {
   ButtonItem,
   DropdownItem,
   PanelSection,
   PanelSectionRow,
   ProgressBarWithInfo,
+  TextField,
   ToggleField,
 } from "@decky/ui";
 import { useModelSetup } from "../hooks/useModelSetup";
+
+const PROVIDER_OPTIONS = [
+  { data: "ollama", label: "Local (Ollama — 127.0.0.1:11434)" },
+  { data: "gemini", label: "Cloud (Google Gemini API)" },
+];
+
+const DEFAULT_GEMINI_MODELS = [
+  { data: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Fastest / Low-Cost)" },
+  { data: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Balanced Default)" },
+  { data: "gemini-4-neon", label: "Gemini 4 Neon (Deep Reasoning)" },
+];
 
 const MODE_OPTIONS = [
   { data: "auto", label: "Auto (Detect Hardware)" },
@@ -33,17 +45,31 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
     updateResult,
     confirmReset,
     resetting,
+    testingGemini,
+    geminiTestResult,
     handleModeChange,
     handleModelChange,
     handlePersonaToggle,
+    handleProviderChange,
+    handleGeminiModelChange,
+    handleSaveGeminiApiKey,
+    handleTestGemini,
     handleStartStop,
     handleDownloadRecommended,
+    handleDownloadVoiceOnly,
     handleCancelDownload,
     handleBetaUpdate,
     cancelBetaUpdateConfirm,
     handleResetAllSettings,
     cancelResetConfirm,
   } = useModelSetup();
+
+  const [apiKeyDraft, setApiKeyDraft] = useState<string>("");
+  const activeProvider = llmStatus?.provider || "ollama";
+  const geminiOptions =
+    llmStatus?.gemini_models?.length
+      ? llmStatus.gemini_models.map((m) => ({ data: m.id, label: m.label }))
+      : DEFAULT_GEMINI_MODELS;
 
   const modelOptions = (setupStatus?.models || []).map((m) => ({
     data: m.id,
@@ -101,47 +127,16 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Local Ollama LLM (127.0.0.1:11434)">
+      <PanelSection title="LLM Provider">
         <PanelSectionRow>
-          <div style={{ fontSize: "12px", width: "100%" }}>
-            <div>
-              Status:{" "}
-              <strong
-                style={{
-                  color: llmStatus?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)",
-                }}
-              >
-                {llmStatus?.running
-                  ? llmStatus.healthy
-                    ? "Running & Healthy"
-                    : "Starting..."
-                  : "Stopped"}
-              </strong>
-              {llmStatus?.model_name ? ` • ${llmStatus.model_name}` : ""}
-            </div>
-            <div style={{ fontSize: "11px", opacity: 0.8, marginTop: "2px" }}>
-              Backend:{" "}
-              <strong>
-                {llmStatus?.ollama_source === "system"
-                  ? "System Ollama (PATH)"
-                  : llmStatus?.ollama_source === "plugin_local"
-                  ? "Plugin-Local Ollama"
-                  : "Not installed"}
-              </strong>
-            </div>
-          </div>
+          <DropdownItem
+            label="Inference Provider"
+            rgOptions={PROVIDER_OPTIONS}
+            selectedOption={activeProvider}
+            disabled={busy}
+            onChange={(opt) => handleProviderChange(opt.data as "ollama" | "gemini")}
+          />
         </PanelSectionRow>
-
-        {modelOptions.length > 0 && (
-          <PanelSectionRow>
-            <DropdownItem
-              label="Local Model"
-              rgOptions={modelOptions}
-              selectedOption={selectedModel}
-              onChange={(opt) => handleModelChange(String(opt.data))}
-            />
-          </PanelSectionRow>
-        )}
 
         <PanelSectionRow>
           <ToggleField
@@ -151,17 +146,144 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
             onChange={handlePersonaToggle}
           />
         </PanelSectionRow>
-
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={handleStartStop} disabled={busy}>
-            {llmStatus?.running && llmStatus.managed_by_gaiben
-              ? "Stop Plugin Ollama"
-              : llmStatus?.running
-              ? "Reconnect Local Ollama"
-              : "Start Local Ollama"}
-          </ButtonItem>
-        </PanelSectionRow>
       </PanelSection>
+
+      {activeProvider === "gemini" ? (
+        <PanelSection title="Cloud LLM (Google Gemini API)">
+          <PanelSectionRow>
+            <div style={{ fontSize: "11px", opacity: 0.85, width: "100%" }}>
+              <div>
+                Permission <code>cloud_llm</code>:{" "}
+                <strong
+                  style={{
+                    color: llmStatus?.cloud_llm_permitted
+                      ? "var(--gaiben-success)"
+                      : "var(--gaiben-warning)",
+                  }}
+                >
+                  {llmStatus?.cloud_llm_permitted ? "ENABLED" : "OFF (Enable in Permissions)"}
+                </strong>
+              </div>
+              <div style={{ marginTop: "2px" }}>
+                API Key:{" "}
+                <strong>
+                  {llmStatus?.gemini_api_key_set
+                    ? `Configured (${llmStatus.gemini_api_key_masked})`
+                    : "Not set"}
+                </strong>
+              </div>
+            </div>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <DropdownItem
+              label="Gemini Model"
+              rgOptions={geminiOptions}
+              selectedOption={llmStatus?.gemini_model || "gemini-4-hydrogen"}
+              onChange={(opt) => handleGeminiModelChange(String(opt.data))}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <TextField
+              label="Gemini API Key"
+              bIsPassword={true}
+              value={apiKeyDraft}
+              onChange={(e) => setApiKeyDraft(e.target.value)}
+              description={`Paste key here or set "gemini_api_key" in ${
+                llmStatus?.settings_path || "~/homebrew/settings/gAIben/settings.json"
+              }`}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              onClick={() => {
+                handleSaveGeminiApiKey(apiKeyDraft);
+                setApiKeyDraft("");
+              }}
+              disabled={!apiKeyDraft.trim()}
+            >
+              Save Gemini API Key
+            </ButtonItem>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={handleTestGemini} disabled={testingGemini}>
+              {testingGemini ? "Testing Gemini API..." : "Test Gemini Connection"}
+            </ButtonItem>
+          </PanelSectionRow>
+
+          {geminiTestResult && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  fontSize: "11px",
+                  color: geminiTestResult.ok ? "var(--gaiben-success)" : "var(--gaiben-danger)",
+                  width: "100%",
+                  wordBreak: "break-word",
+                }}
+              >
+                {geminiTestResult.message}
+              </div>
+            </PanelSectionRow>
+          )}
+        </PanelSection>
+      ) : (
+        <PanelSection title="Local Ollama LLM (127.0.0.1:11434)">
+          <PanelSectionRow>
+            <div style={{ fontSize: "12px", width: "100%" }}>
+              <div>
+                Status:{" "}
+                <strong
+                  style={{
+                    color: llmStatus?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)",
+                  }}
+                >
+                  {llmStatus?.running
+                    ? llmStatus.healthy
+                      ? "Running & Healthy"
+                      : "Starting..."
+                    : "Stopped"}
+                </strong>
+                {llmStatus?.model_name ? ` • ${llmStatus.model_name}` : ""}
+              </div>
+              <div style={{ fontSize: "11px", opacity: 0.8, marginTop: "2px" }}>
+                Backend:{" "}
+                <strong>
+                  {llmStatus?.ollama_source === "system"
+                    ? "System Ollama (PATH)"
+                    : llmStatus?.ollama_source === "plugin_local"
+                    ? "Plugin-Local Ollama"
+                    : "Not installed"}
+                </strong>
+              </div>
+            </div>
+          </PanelSectionRow>
+
+          {modelOptions.length > 0 && (
+            <PanelSectionRow>
+              <DropdownItem
+                label="Local Model"
+                rgOptions={modelOptions}
+                selectedOption={selectedModel}
+                onChange={(opt) => handleModelChange(String(opt.data))}
+              />
+            </PanelSectionRow>
+          )}
+
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={handleStartStop} disabled={busy}>
+              {llmStatus?.running && llmStatus.managed_by_gaiben
+                ? "Stop Plugin Ollama"
+                : llmStatus?.running
+                ? "Reconnect Local Ollama"
+                : "Start Local Ollama"}
+            </ButtonItem>
+          </PanelSectionRow>
+        </PanelSection>
+      )}
 
       <PanelSection title="Piper Voice & First-Run Setup">
         {setupStatus && (
@@ -229,6 +351,10 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
           {dl?.running ? (
             <ButtonItem layout="below" onClick={handleCancelDownload}>
               Cancel Download
+            </ButtonItem>
+          ) : activeProvider === "gemini" ? (
+            <ButtonItem layout="below" onClick={handleDownloadVoiceOnly}>
+              Download Local Voice & STT Only (Piper + Whisper)
             </ButtonItem>
           ) : (
             <ButtonItem layout="below" onClick={handleDownloadRecommended}>

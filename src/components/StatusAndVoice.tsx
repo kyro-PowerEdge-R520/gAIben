@@ -42,8 +42,27 @@ export const StatusAndVoice: FC = () => {
           >
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
               <span>{hwInfo ? hwInfo.hardware.device_name : "Detecting hardware..."}</span>
-              <span style={{ color: llm?.running ? "var(--gaiben-success)" : "var(--gaiben-warning)" }}>
-                {llm?.running ? (llm.healthy ? "LLM Ready" : "Starting") : "LLM Stopped"}
+              <span
+                style={{
+                  color:
+                    llm?.provider === "gemini"
+                      ? llm.cloud_llm_permitted && llm.gemini_api_key_set
+                        ? "var(--gaiben-success)"
+                        : "var(--gaiben-warning)"
+                      : llm?.running
+                      ? "var(--gaiben-success)"
+                      : "var(--gaiben-warning)",
+                }}
+              >
+                {llm?.provider === "gemini"
+                  ? llm.cloud_llm_permitted && llm.gemini_api_key_set
+                    ? "Gemini Ready"
+                    : "Gemini Setup Needed"
+                  : llm?.running
+                  ? llm.healthy
+                    ? "LLM Ready"
+                    : "Starting"
+                  : "LLM Stopped"}
               </span>
             </div>
             {hwInfo && (
@@ -56,13 +75,21 @@ export const StatusAndVoice: FC = () => {
               </div>
             )}
             <div style={{ fontSize: "10px", opacity: 0.7, marginTop: "2px" }}>
-              Ollama: 127.0.0.1:11434 (
-              {llm?.ollama_source === "system"
-                ? "System"
-                : llm?.ollama_source === "plugin_local"
-                ? "Plugin-Local"
-                : "Not installed"}
-              ) • PTT Chord: {voice?.ptt_chord || "Steam + L4"}
+              {llm?.provider === "gemini" ? (
+                <>
+                  Cloud: Gemini ({llm.gemini_model}) • PTT Chord: {voice?.ptt_chord || "Steam + L4"}
+                </>
+              ) : (
+                <>
+                  Ollama: 127.0.0.1:11434 (
+                  {llm?.ollama_source === "system"
+                    ? "System"
+                    : llm?.ollama_source === "plugin_local"
+                    ? "Plugin-Local"
+                    : "Not installed"}
+                  ) • PTT Chord: {voice?.ptt_chord || "Steam + L4"}
+                </>
+              )}
             </div>
           </div>
         </PanelSectionRow>

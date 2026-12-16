@@ -60,6 +60,14 @@ const PERMISSION_ITEMS: PermissionMeta[] = [
       "Allows reading active Steam AppID, CPU/GPU temperatures, and battery/power draw for proactive suggestions.",
   },
   {
+    key: "cloud_llm",
+    label: "Cloud LLM (Google Gemini API)",
+    description:
+      "Allows using Google Gemini API instead of local Ollama (uses zero local VRAM/CPU).",
+    warning:
+      "PRIVACY WARNING: Enabling this sends your prompts (and captured game frames if Screen Vision is also ON) to Google's Gemini API. Keep OFF for 100% air-gapped local inference.",
+  },
+  {
     key: "internet_research",
     label: "Internet Research (Outbound Network)",
     description:

@@ -21,6 +21,8 @@ _REDACT_PATTERNS = [
     # User home directories on Linux and macOS
     (re.compile(r"/home/[^/\s\"']+"), "~"),
     (re.compile(r"/Users/[^/\s\"']+"), "~"),
+    # Google / Gemini API keys (AIza...)
+    (re.compile(r"AIza[0-9A-Za-z_\-]{16,}"), "[REDACTED_API_KEY]"),
     # Common bearer / token patterns
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;\"']+"), r"\1=[REDACTED]"),

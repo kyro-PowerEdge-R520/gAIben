@@ -14,11 +14,15 @@ import {
   runBetaUpdate,
   selectModel,
   setGabenPersona,
+  setGeminiApiKey,
+  setGeminiModel,
   setHardwareMode,
+  setLLMProvider,
   SetupStatus,
   startDownload,
   startLLMServer,
   stopLLMServer,
+  testGeminiConnection,
 } from "../api";
 
 export function useModelSetup() {
@@ -32,6 +36,10 @@ export function useModelSetup() {
   const [updateResult, setUpdateResult] = useState<BetaUpdateResult | null>(null);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [resetting, setResetting] = useState<boolean>(false);
+  const [testingGemini, setTestingGemini] = useState<boolean>(false);
+  const [geminiTestResult, setGeminiTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
 
   const refreshAll = useCallback(() => {
     getHardwareInfo()
@@ -137,6 +145,82 @@ export function useModelSetup() {
     refreshAll();
   }, [hwInfo, refreshAll]);
 
+  const handleDownloadVoiceOnly = useCallback(async () => {
+    const items = [
+      "bin-piper",
+      "bin-whisper-cli",
+      "stt-whisper-tiny-en",
+      "voice-fallback-onnx",
+      "voice-fallback-json",
+    ];
+    const res = await startDownload(items);
+    toaster.toast({
+      title: "gAIben Voice Setup",
+      body: res.ok
+        ? "Downloading local Piper TTS & Whisper STT..."
+        : res.error || "Download failed to start.",
+    });
+    refreshAll();
+  }, [refreshAll]);
+
+  const handleProviderChange = useCallback(
+    async (provider: "ollama" | "gemini") => {
+      setBusy(true);
+      setGeminiTestResult(null);
+      try {
+        const res = await setLLMProvider(provider);
+        if (!res.ok && res.error) {
+          toaster.toast({ title: "gAIben Provider", body: res.error });
+        }
+        refreshAll();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll]
+  );
+
+  const handleGeminiModelChange = useCallback(
+    async (model: string) => {
+      await setGeminiModel(model);
+      refreshAll();
+    },
+    [refreshAll]
+  );
+
+  const handleSaveGeminiApiKey = useCallback(
+    async (apiKey: string) => {
+      const res = await setGeminiApiKey(apiKey);
+      toaster.toast({
+        title: "gAIben Gemini API Key",
+        body: res.gemini_api_key_set
+          ? `Saved (${res.gemini_api_key_masked}).`
+          : "API key cleared.",
+      });
+      setGeminiTestResult(null);
+      refreshAll();
+    },
+    [refreshAll]
+  );
+
+  const handleTestGemini = useCallback(async () => {
+    setTestingGemini(true);
+    setGeminiTestResult(null);
+    try {
+      const res = await testGeminiConnection();
+      const msg = res.ok
+        ? `Connected to ${res.model}: "${res.reply}"`
+        : res.error || "Connection failed.";
+      setGeminiTestResult({ ok: res.ok, message: msg });
+      toaster.toast({
+        title: res.ok ? "Gemini Connected" : res.denied ? "Permission Required" : "Gemini Error",
+        body: msg,
+      });
+    } finally {
+      setTestingGemini(false);
+    }
+  }, []);
+
   const handleCancelDownload = useCallback(async () => {
     await cancelDownload();
     refreshAll();
@@ -215,12 +299,19 @@ export function useModelSetup() {
     updateResult,
     confirmReset,
     resetting,
+    testingGemini,
+    geminiTestResult,
     refreshAll,
     handleModeChange,
     handleModelChange,
     handlePersonaToggle,
+    handleProviderChange,
+    handleGeminiModelChange,
+    handleSaveGeminiApiKey,
+    handleTestGemini,
     handleStartStop,
     handleDownloadRecommended,
+    handleDownloadVoiceOnly,
     handleCancelDownload,
     handleBetaUpdate,
     cancelBetaUpdateConfirm,

@@ -27,14 +27,24 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 from py_modules.audit import AuditLogger
-from py_modules.env_utils import clean_subprocess_env
+from py_modules.env_utils import build_ssl_context, clean_subprocess_env
 from py_modules.hardware_detect import ModeProfile
+from py_modules.permissions import PermissionManager, require_permission
 
 
 OLLAMA_HOST = "127.0.0.1"
 OLLAMA_PORT = 11434
 OLLAMA_HOST_PORT = f"{OLLAMA_HOST}:{OLLAMA_PORT}"
 OLLAMA_BASE_URL = f"http://{OLLAMA_HOST_PORT}"
+
+VALID_PROVIDERS = ("ollama", "gemini")
+GEMINI_OPENAI_CHAT_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+GEMINI_MODELS: List[Dict[str, str]] = [
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / Low-Cost)"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Balanced Default)"},
+    {"id": "gemini-4-neon", "label": "Gemini 4 Neon (Deep Reasoning)"},
+]
+VALID_GEMINI_MODEL_IDS = {m["id"] for m in GEMINI_MODELS}
 
 
 TOOL_DEFINITIONS: List[Dict[str, Any]] = [
@@ -204,11 +214,17 @@ def build_system_prompt(gaben_persona: bool) -> str:
 
 
 class LLMManager:
-    """Lifecycle and inference client for local Ollama (`127.0.0.1:11434`)."""
+    """Lifecycle and inference client for local Ollama (`127.0.0.1:11434`) and optional Gemini API."""
 
-    def __init__(self, audit_logger: AuditLogger, runtime_dir: str = "") -> None:
+    def __init__(
+        self,
+        audit_logger: AuditLogger,
+        runtime_dir: str = "",
+        permissions: Optional[PermissionManager] = None,
+    ) -> None:
         self._audit = audit_logger
         self._runtime_dir = runtime_dir
+        self.permissions = permissions
         self._lock = threading.RLock()
         self._proc: Optional[subprocess.Popen[bytes]] = None
         self._managed_by_gaiben: bool = False
@@ -401,6 +417,192 @@ class LLMManager:
         self.stop(reason="plugin_unload")
 
     def chat_completion(
+        self,
+        user_message: str,
+        gaben_persona: bool = True,
+        context_note: str = "",
+        timeout_seconds: int = 60,
+        provider: str = "ollama",
+        gemini_api_key: str = "",
+        gemini_model: str = "gemini-4-hydrogen",
+    ) -> Dict[str, Any]:
+        """Route inference to local Ollama (`127.0.0.1:11434`) or permission-gated Gemini API."""
+        if (provider or "ollama").strip().lower() == "gemini":
+            return self._gemini_chat_completion(
+                user_message=user_message,
+                gaben_persona=gaben_persona,
+                context_note=context_note,
+                api_key=gemini_api_key,
+                model=gemini_model,
+                timeout_seconds=timeout_seconds,
+            )
+        return self._ollama_chat_completion(
+            user_message=user_message,
+            gaben_persona=gaben_persona,
+            context_note=context_note,
+            timeout_seconds=timeout_seconds,
+        )
+
+    @require_permission("cloud_llm")
+    def _gemini_chat_completion(
+        self,
+        user_message: str,
+        gaben_persona: bool = True,
+        context_note: str = "",
+        api_key: str = "",
+        model: str = "gemini-4-hydrogen",
+        timeout_seconds: int = 45,
+    ) -> Dict[str, Any]:
+        """Call Google Gemini OpenAI-compatible `/chat/completions` (requires `cloud_llm`)."""
+        key = (api_key or "").strip()
+        if not key:
+            return {
+                "ok": False,
+                "error": "Gemini API key is not configured. Enter it in Model Setup or settings.json.",
+            }
+        chosen_model = model if model in VALID_GEMINI_MODEL_IDS else "gemini-4-hydrogen"
+
+        messages: List[Dict[str, Any]] = [
+            {"role": "system", "content": build_system_prompt(gaben_persona)},
+        ]
+        if context_note:
+            messages.append({"role": "system", "content": f"Current context: {context_note}"})
+        messages.append({"role": "user", "content": user_message})
+
+        payload: Dict[str, Any] = {
+            "model": chosen_model,
+            "messages": messages,
+            "tools": TOOL_DEFINITIONS,
+            "tool_choice": "auto",
+            "temperature": 0.4,
+            "max_tokens": 256,
+        }
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            GEMINI_OPENAI_CHAT_URL,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {key}",
+                "User-Agent": "gAIben-Decky-Plugin/0.1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_seconds, context=build_ssl_context()) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace")[:200]
+            except OSError:
+                pass
+            self._audit.log_event(
+                category="llm",
+                action="gemini_chat_completion",
+                status="error",
+                permission="cloud_llm",
+                details={"model": chosen_model, "http_status": exc.code, "error": err_body},
+            )
+            return {"ok": False, "error": f"Gemini API HTTP {exc.code}: {err_body or exc.reason}"}
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError) as exc:
+            self._audit.log_event(
+                category="llm",
+                action="gemini_chat_completion",
+                status="error",
+                permission="cloud_llm",
+                details={"model": chosen_model, "error": str(exc)},
+            )
+            return {"ok": False, "error": f"Gemini API request failed: {exc}"}
+
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        reply_text = (msg.get("content") or "").strip()
+        tool_calls = msg.get("tool_calls") or []
+
+        self._audit.log_event(
+            category="llm",
+            action="gemini_chat_completion",
+            status="ok",
+            permission="cloud_llm",
+            details={
+                "provider": "gemini",
+                "model": chosen_model,
+                "persona": gaben_persona,
+                "tool_call_count": len(tool_calls),
+                "reply_preview": reply_text[:120],
+            },
+        )
+        return {
+            "ok": True,
+            "provider": "gemini",
+            "model": chosen_model,
+            "reply": reply_text,
+            "tool_calls": tool_calls,
+        }
+
+    @require_permission("cloud_llm")
+    def test_gemini_connection(self, api_key: str, model: str = "gemini-4-hydrogen") -> Dict[str, Any]:
+        """Verify Gemini API key and connectivity with a minimal ping (requires `cloud_llm`)."""
+        key = (api_key or "").strip()
+        if not key:
+            return {"ok": False, "error": "Please enter a Gemini API key first."}
+        chosen_model = model if model in VALID_GEMINI_MODEL_IDS else "gemini-4-hydrogen"
+
+        payload = {
+            "model": chosen_model,
+            "messages": [{"role": "user", "content": "Reply with OK."}],
+            "max_tokens": 8,
+            "temperature": 0.0,
+        }
+        req = urllib.request.Request(
+            GEMINI_OPENAI_CHAT_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {key}",
+                "User-Agent": "gAIben-Decky-Plugin/0.1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15, context=build_ssl_context()) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            reply = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+            self._audit.log_event(
+                category="llm",
+                action="gemini_connection_test",
+                status="ok",
+                permission="cloud_llm",
+                details={"model": chosen_model},
+            )
+            return {"ok": True, "model": chosen_model, "reply": reply or "OK"}
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace")[:200]
+            except OSError:
+                pass
+            self._audit.log_event(
+                category="llm",
+                action="gemini_connection_test",
+                status="error",
+                permission="cloud_llm",
+                details={"model": chosen_model, "http_status": exc.code},
+            )
+            return {"ok": False, "error": f"HTTP {exc.code}: {err_body or exc.reason}"}
+        except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError) as exc:
+            self._audit.log_event(
+                category="llm",
+                action="gemini_connection_test",
+                status="error",
+                permission="cloud_llm",
+                details={"model": chosen_model, "error": str(exc)},
+            )
+            return {"ok": False, "error": str(exc)}
+
+    def _ollama_chat_completion(
         self,
         user_message: str,
         gaben_persona: bool = True,

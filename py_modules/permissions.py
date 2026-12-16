@@ -27,6 +27,7 @@ DEFAULT_PERMISSIONS: Dict[str, bool] = {
     "audio_control": False,
     "system_telemetry": False,
     "internet_research": False,
+    "cloud_llm": False,
     "require_confirmation": True,
 }
 

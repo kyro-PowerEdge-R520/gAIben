@@ -5,6 +5,7 @@ import {
   PanelSection,
   PanelSectionRow,
   ProgressBarWithInfo,
+  TextField,
   ToggleField,
 } from "@decky/ui";
 import { completeSetup, PermissionKey } from "../api";
@@ -15,6 +16,11 @@ interface SetupWizardProps {
   onComplete: () => void;
 }
 
+const PROVIDER_OPTIONS = [
+  { data: "ollama", label: "Local (Ollama — 100% Air-Gapped)" },
+  { data: "gemini", label: "Cloud (Google Gemini API — 0 Local VRAM)" },
+];
+
 const MODE_OPTIONS = [
   { data: "auto", label: "Auto (Recommended)" },
   { data: "feather", label: "Feather — 16 GB Handheld" },
@@ -23,11 +29,22 @@ const MODE_OPTIONS = [
   { data: "overdrive", label: "Overdrive — 16 GB+ VRAM" },
 ];
 
+const DEFAULT_GEMINI_MODELS = [
+  { data: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Fastest / Low-Cost)" },
+  { data: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Balanced Default)" },
+  { data: "gemini-4-neon", label: "Gemini 4 Neon (Deep Reasoning)" },
+];
+
 const QUICK_PERMS: { key: PermissionKey; label: string; desc: string }[] = [
   {
     key: "require_confirmation",
     label: "Ask Before Executing (Recommended)",
     desc: "Show a one-tap confirmation card before running Gamescope or audio changes.",
+  },
+  {
+    key: "cloud_llm",
+    label: "Cloud LLM (Google Gemini API)",
+    desc: "Required only if using Gemini API. Sends prompts to Google's Gemini API.",
   },
   {
     key: "mic_access",
@@ -59,18 +76,32 @@ const QUICK_PERMS: { key: PermissionKey; label: string; desc: string }[] = [
 export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
   const [step, setStep] = useState<number>(1);
   const [finishing, setFinishing] = useState<boolean>(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState<string>("");
 
   const {
     hwInfo,
+    llmStatus,
     setupStatus,
     busy,
+    testingGemini,
+    geminiTestResult,
     handleModeChange,
+    handleProviderChange,
+    handleGeminiModelChange,
+    handleSaveGeminiApiKey,
+    handleTestGemini,
     handleDownloadRecommended,
+    handleDownloadVoiceOnly,
     handleCancelDownload,
   } = useModelSetup();
   const { perms, busyKey, togglePermission } = usePermissions();
 
   const dl = setupStatus?.download_progress;
+  const activeProvider = llmStatus?.provider || "ollama";
+  const geminiOptions =
+    llmStatus?.gemini_models?.length
+      ? llmStatus.gemini_models.map((m) => ({ data: m.id, label: m.label }))
+      : DEFAULT_GEMINI_MODELS;
 
   const handleFinish = async () => {
     setFinishing(true);
@@ -98,13 +129,23 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
                 }}
               >
                 <div style={{ fontWeight: 700, marginBottom: "4px" }}>
-                  100% Local & Air-Gapped by Default
+                  Choose Local Ollama or Cloud Gemini
                 </div>
                 <div style={{ opacity: 0.85 }}>
-                  gAIben runs inference locally via Ollama on <code>127.0.0.1:11434</code>. Every
-                  permission starts OFF until you opt in.
+                  gAIben defaults to 100% local Ollama on <code>127.0.0.1:11434</code>, or you can
+                  opt into Google Gemini API for zero local VRAM/CPU usage.
                 </div>
               </div>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <DropdownItem
+                label="LLM Provider"
+                rgOptions={PROVIDER_OPTIONS}
+                selectedOption={activeProvider}
+                disabled={busy}
+                onChange={(opt) => handleProviderChange(opt.data as "ollama" | "gemini")}
+              />
             </PanelSectionRow>
 
             {hwInfo && (
@@ -135,25 +176,129 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
               </PanelSectionRow>
             )}
 
-            <PanelSectionRow>
-              <DropdownItem
-                label="Performance Mode"
-                rgOptions={MODE_OPTIONS}
-                selectedOption={hwInfo?.mode_override || "auto"}
-                disabled={busy}
-                onChange={(opt) => handleModeChange(String(opt.data))}
-              />
-            </PanelSectionRow>
+            {activeProvider === "ollama" && (
+              <PanelSectionRow>
+                <DropdownItem
+                  label="Performance Mode"
+                  rgOptions={MODE_OPTIONS}
+                  selectedOption={hwInfo?.mode_override || "auto"}
+                  disabled={busy}
+                  onChange={(opt) => handleModeChange(String(opt.data))}
+                />
+              </PanelSectionRow>
+            )}
 
             <PanelSectionRow>
               <ButtonItem layout="below" onClick={() => setStep(2)}>
-                Next: Local Runtime & Model
+                {activeProvider === "gemini"
+                  ? "Next: Configure Gemini API"
+                  : "Next: Local Runtime & Model"}
               </ButtonItem>
             </PanelSectionRow>
           </>
         )}
 
-        {step === 2 && (
+        {step === 2 && activeProvider === "gemini" && (
+          <>
+            <PanelSectionRow>
+              <div style={{ fontSize: "11px", opacity: 0.9, width: "100%" }}>
+                No local Ollama or GGUF model download required! Enter your Gemini API key below
+                (and enable <code>Cloud LLM</code> in Step 3).
+              </div>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <DropdownItem
+                label="Gemini Model"
+                rgOptions={geminiOptions}
+                selectedOption={llmStatus?.gemini_model || "gemini-4-hydrogen"}
+                onChange={(opt) => handleGeminiModelChange(String(opt.data))}
+              />
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <TextField
+                label="Gemini API Key"
+                bIsPassword={true}
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                description={
+                  llmStatus?.gemini_api_key_set
+                    ? `Current key: ${llmStatus.gemini_api_key_masked}`
+                    : "Or add gemini_api_key in ~/homebrew/settings/gAIben/settings.json"
+                }
+              />
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                disabled={!apiKeyDraft.trim()}
+                onClick={() => {
+                  handleSaveGeminiApiKey(apiKeyDraft);
+                  setApiKeyDraft("");
+                }}
+              >
+                Save Gemini API Key
+              </ButtonItem>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={handleTestGemini} disabled={testingGemini}>
+                {testingGemini ? "Testing..." : "Test Gemini Connection"}
+              </ButtonItem>
+            </PanelSectionRow>
+
+            {geminiTestResult && (
+              <PanelSectionRow>
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: geminiTestResult.ok ? "var(--gaiben-success)" : "var(--gaiben-danger)",
+                  }}
+                >
+                  {geminiTestResult.message}
+                </div>
+              </PanelSectionRow>
+            )}
+
+            <PanelSectionRow>
+              {dl?.running ? (
+                <ButtonItem layout="below" onClick={handleCancelDownload}>
+                  Cancel Voice Download
+                </ButtonItem>
+              ) : (
+                <ButtonItem layout="below" onClick={handleDownloadVoiceOnly}>
+                  Optional: Download Local Voice & STT (Piper + Whisper)
+                </ButtonItem>
+              )}
+            </PanelSectionRow>
+
+            {dl?.running && (
+              <PanelSectionRow>
+                <ProgressBarWithInfo
+                  nProgress={dl.percent}
+                  sOperationText={`Downloading ${dl.current_item}`}
+                  sTimeRemaining={`${Math.round(dl.bytes_downloaded / (1024 * 1024))} MB`}
+                />
+              </PanelSectionRow>
+            )}
+
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={() => setStep(3)}>
+                Next: Choose Permissions
+              </ButtonItem>
+            </PanelSectionRow>
+
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={() => setStep(1)}>
+                Back
+              </ButtonItem>
+            </PanelSectionRow>
+          </>
+        )}
+
+        {step === 2 && activeProvider === "ollama" && (
           <>
             <PanelSectionRow>
               <div style={{ fontSize: "12px", opacity: 0.9, width: "100%" }}>
@@ -269,10 +414,24 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
                   gAIben is Ready
                 </div>
                 <div style={{ marginTop: "4px", opacity: 0.85 }}>
-                  You can re-run this walkthrough anytime from <strong>Model Setup → Reset Settings</strong>.
+                  Provider:{" "}
+                  <strong>
+                    {activeProvider === "gemini"
+                      ? `Cloud Gemini (${llmStatus?.gemini_model || "gemini-4-hydrogen"})`
+                      : "Local Ollama (127.0.0.1:11434)"}
+                  </strong>
+                  . You can re-run this walkthrough anytime from{" "}
+                  <strong>Model Setup → Reset Settings</strong>.
                 </div>
                 {setupStatus && (
-                  <div style={{ fontSize: "11px", opacity: 0.75, marginTop: "6px", wordBreak: "break-all" }}>
+                  <div
+                    style={{
+                      fontSize: "11px",
+                      opacity: 0.75,
+                      marginTop: "6px",
+                      wordBreak: "break-all",
+                    }}
+                  >
                     Optional custom GabeN voice folder: {setupStatus.gaben_voice.expected_dir}
                   </div>
                 )}

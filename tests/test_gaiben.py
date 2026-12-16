@@ -267,7 +267,37 @@ class TestEnvUtilsAndReset(unittest.TestCase):
             reset = pm.reset_all()
             self.assertFalse(reset["mic_access"])
             self.assertFalse(reset["gamescope_control"])
+            self.assertFalse(reset["cloud_llm"])
             self.assertTrue(reset["require_confirmation"])
+
+    def test_cloud_llm_gate_and_gemini_key_redaction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            pm = PermissionManager(tmp, audit_logger=audit)
+            llm = LLMManager(audit_logger=audit, runtime_dir=tmp, permissions=pm)
+
+            # cloud_llm defaults to False and must block Gemini API calls
+            self.assertFalse(pm.is_enabled("cloud_llm"))
+            with self.assertRaises(PermissionDeniedError):
+                llm.chat_completion(
+                    user_message="Hello",
+                    provider="gemini",
+                    gemini_api_key="AIzaSyFakeTestKey1234567890abcdef",
+                )
+            with self.assertRaises(PermissionDeniedError):
+                llm.test_gemini_connection("AIzaSyFakeTestKey1234567890abcdef")
+
+            # Audit log must redact AIza... Gemini keys
+            fake_key = "AIzaSyFakeTestKey1234567890abcdef"
+            audit.log_event(
+                category="llm",
+                action="test_redaction",
+                status="error",
+                details={"error": f"Failed with key {fake_key}"},
+            )
+            latest = audit.get_events(limit=1)[0]
+            self.assertNotIn(fake_key, latest["details"]["error"])
+            self.assertIn("[REDACTED_API_KEY]", latest["details"]["error"])
 
 
 if __name__ == "__main__":
