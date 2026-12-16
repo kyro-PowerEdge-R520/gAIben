@@ -34,7 +34,7 @@ Decky Loader runs sandboxed and cannot execute `sudo pacman` automatically. Inst
 - **Push-to-Talk / Local Voice STT**:
   - `sudo pacman -S whisper-cpp ggml-vulkan`
 
-*(gAIben automatically downloads Piper TTS, the fallback Piper voice, and the Whisper `tiny.en` model into `~/homebrew/data/gAIben/`.)*
+*(gAIben automatically downloads Piper TTS, the fallback Piper voice, and the Whisper `base.en` model into `~/homebrew/data/gAIben/`.)*
 
 ---
 
@@ -64,10 +64,10 @@ You can keep **Auto** or override the mode anytime in **Model & Hardware Setup**
 
 | Mode | Target Hardware | Recommended Model | `llama-server` Flags | Idle Auto-Unload |
 | :--- | :--- | :--- | :--- | :--- |
-| **Feather** *(Ultra Lightweight)* | 16 GB handhelds (Steam Deck, base ROG Ally, 16 GB Legion Go) | `qwen3.5:2b` (or `qwen3.5:0.8b`) | `num_ctx: 1024`, CPU-only | 60 seconds |
-| **Portable** *(Lightweight)* | 24–32 GB handhelds (ROG Ally X, 32 GB Legion Go S / Go 2) | `qwen3.5:4b` (or `gemma4:e2b`) | `num_ctx: 2048`, CPU-only | 120 seconds |
-| **Balanced** *(Medium)* | Desktop/laptop with 8–12 GB dedicated VRAM | `qwen3.5:9b` (or `gemma4:12b`, `gemma4:e4b`) | `num_ctx: 4096`, GPU offload | Disabled (resident) |
-| **Overdrive** *(Advanced)* | High-end desktop with 16 GB+ dedicated VRAM | `gemma4:26b` (or `qwen3.5:27b`) | `num_ctx: 8192`, full GPU offload | Disabled (resident) |
+| **Feather** *(Ultra Lightweight)* | 16 GB handhelds (Steam Deck, base ROG Ally, 16 GB Legion Go) | `qwen3.5:0.8b` (or `qwen3.5:2b`) | `num_ctx: 1024`, CPU-only | 60 seconds |
+| **Portable** *(Lightweight)* | 24–32 GB handhelds (ROG Ally X, 32 GB Legion Go S / Go 2) | `qwen3.5:2b` (or `gemma4:e2b`) | `num_ctx: 2048`, CPU-only | 120 seconds |
+| **Balanced** *(Medium)* | Desktop/laptop with 8–12 GB dedicated VRAM | `qwen3.5:4b` (or `gemma4:e4b`, `qwen3.5:2b`) | `num_ctx: 4096`, GPU offload | Disabled (resident) |
+| **Overdrive** *(Advanced)* | High-end desktop with 16 GB+ dedicated VRAM | `gemma4:e4b` (or `qwen3.5:4b`, `qwen3.5:9b`) | `num_ctx: 8192`, full GPU offload | Disabled (resident) |
 
 ---
 

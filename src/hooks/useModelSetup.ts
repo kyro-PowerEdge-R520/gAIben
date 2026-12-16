@@ -130,7 +130,7 @@ export function useModelSetup() {
     const items = [
       "ollama-runtime",
       "bin-piper",
-      "stt-whisper-tiny-en",
+      "stt-whisper-base-en",
       "voice-fallback-onnx",
       "voice-fallback-json",
       targetModel,
@@ -148,7 +148,7 @@ export function useModelSetup() {
   const handleDownloadVoiceOnly = useCallback(async () => {
     const items = [
       "bin-piper",
-      "stt-whisper-tiny-en",
+      "stt-whisper-base-en",
       "voice-fallback-onnx",
       "voice-fallback-json",
     ];

@@ -317,7 +317,7 @@ export const SetupWizard: FC<SetupWizardProps> = ({ onComplete }) => {
             <PanelSectionRow>
               <div style={{ fontSize: "12px", opacity: 0.9, width: "100%" }}>
                 Install local <code>ollama</code> (or reuse your system Ollama), <code>piper</code>,
-                and pull <code>{hwInfo?.active_profile.recommended_model_id || "qwen3.5:9b"}</code>{" "}
+                and pull <code>{hwInfo?.active_profile.recommended_model_id || "qwen3.5:4b"}</code>{" "}
                 for <strong>{hwInfo?.active_profile.label || "your hardware"}</strong>.
               </div>
             </PanelSectionRow>

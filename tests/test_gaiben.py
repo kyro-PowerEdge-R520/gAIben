@@ -32,7 +32,7 @@ from py_modules.permissions import (
     require_permission,
 )
 from py_modules.setup_manager import CATALOG_BY_ID, select_release_asset_url
-from py_modules.tts_pipeline import sanitize_piper_config
+from py_modules.tts_pipeline import normalize_for_speech, sanitize_piper_config
 from py_modules.voice_pipeline import DEFAULT_WAKE_WORD_CONFIG, match_wake_word
 
 
@@ -215,15 +215,15 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
             self.assertEqual(env["OLLAMA_HOST"], "127.0.0.1:11434")
             self.assertNotIn("0.0.0.0", env["OLLAMA_HOST"])
 
-            # Verify tier keep_alive values and Qwen 3.5 / Gemma 4 default tags
+            # Verify tier keep_alive values and <=9B Qwen 3.5 / Gemma 4 default tags
             self.assertEqual(MODE_PROFILES["feather"].ollama_keep_alive, "60s")
-            self.assertEqual(MODE_PROFILES["feather"].recommended_model_id, "qwen3.5:2b")
+            self.assertEqual(MODE_PROFILES["feather"].recommended_model_id, "qwen3.5:0.8b")
             self.assertEqual(MODE_PROFILES["portable"].ollama_keep_alive, "120s")
-            self.assertEqual(MODE_PROFILES["portable"].recommended_model_id, "qwen3.5:4b")
+            self.assertEqual(MODE_PROFILES["portable"].recommended_model_id, "qwen3.5:2b")
             self.assertEqual(MODE_PROFILES["balanced"].ollama_keep_alive, "-1")
-            self.assertEqual(MODE_PROFILES["balanced"].recommended_model_id, "qwen3.5:9b")
+            self.assertEqual(MODE_PROFILES["balanced"].recommended_model_id, "qwen3.5:4b")
             self.assertEqual(MODE_PROFILES["overdrive"].ollama_keep_alive, "-1")
-            self.assertEqual(MODE_PROFILES["overdrive"].recommended_model_id, "gemma4:26b")
+            self.assertEqual(MODE_PROFILES["overdrive"].recommended_model_id, "gemma4:e4b")
 
             # Verify plugin-local ollama detection works when placed in runtime_dir/bin/ollama
             local_bin_dir = os.path.join(tmp, "bin")
@@ -401,6 +401,12 @@ class TestEnvUtilsAndReset(unittest.TestCase):
                 dir_exists=lambda p: p.startswith("/run/user/"),
             )
             self.assertTrue(env.get("XDG_RUNTIME_DIR", "").startswith("/run/user/"))
+
+            # Verify gAIben -> Gaben speech normalization
+            self.assertEqual(
+                normalize_for_speech("Hello from gAIben and GAIBEN!"),
+                "Hello from Gaben and Gaben!",
+            )
 
 
 if __name__ == "__main__":

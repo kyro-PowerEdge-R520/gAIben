@@ -96,15 +96,15 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         size_mb=12,
         optional_binary=True,
     ),
-    # Local Whisper STT model (tiny.en)
+    # Local Whisper STT model (base.en for accurate game title recognition)
     DownloadableArtifact(
-        id="stt-whisper-tiny-en",
-        name="Whisper tiny.en (GGML Q5_1)",
+        id="stt-whisper-base-en",
+        name="Whisper base.en (GGML)",
         category="stt_model",
         tier="all",
-        url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin",
-        relative_path="models/ggml-tiny.en-q5_1.bin",
-        size_mb=32,
+        url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+        relative_path="models/ggml-base.en.bin",
+        size_mb=148,
     ),
     # Fallback local male Piper voice (en_US-ryan-medium)
     DownloadableArtifact(
@@ -125,32 +125,24 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         relative_path="voices/default/en_US-ryan-medium.onnx.json",
         size_mb=1,
     ),
-    # Ollama Model Tiers (Qwen 3.5 & Gemma 4 — natively multimodal + tool-calling)
+    # Ollama Model Tiers (capped <=9B for fast voice latency; Qwen 3.5 & Gemma 4)
     # Feather
     DownloadableArtifact(
-        id="qwen3.5:2b",
-        name="Qwen 3.5 2B — Feather (Default)",
-        category="ollama_model",
-        tier="feather",
-        ollama_tag="qwen3.5:2b",
-        size_mb=1500,
-    ),
-    DownloadableArtifact(
         id="qwen3.5:0.8b",
-        name="Qwen 3.5 0.8B — Feather (Ultra-Light)",
+        name="Qwen 3.5 0.8B — Feather (Default)",
         category="ollama_model",
         tier="feather",
         ollama_tag="qwen3.5:0.8b",
         size_mb=600,
     ),
-    # Portable
+    # Portable / Feather option
     DownloadableArtifact(
-        id="qwen3.5:4b",
-        name="Qwen 3.5 4B — Portable (Default)",
+        id="qwen3.5:2b",
+        name="Qwen 3.5 2B — Portable (Default)",
         category="ollama_model",
         tier="portable",
-        ollama_tag="qwen3.5:4b",
-        size_mb=2700,
+        ollama_tag="qwen3.5:2b",
+        size_mb=1500,
     ),
     DownloadableArtifact(
         id="gemma4:e2b",
@@ -162,45 +154,29 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
     ),
     # Balanced
     DownloadableArtifact(
-        id="qwen3.5:9b",
-        name="Qwen 3.5 9B — Balanced (Default)",
+        id="qwen3.5:4b",
+        name="Qwen 3.5 4B — Balanced (Default)",
         category="ollama_model",
         tier="balanced",
-        ollama_tag="qwen3.5:9b",
-        size_mb=5800,
+        ollama_tag="qwen3.5:4b",
+        size_mb=2700,
     ),
-    DownloadableArtifact(
-        id="gemma4:12b",
-        name="Gemma 4 12B — Balanced",
-        category="ollama_model",
-        tier="balanced",
-        ollama_tag="gemma4:12b",
-        size_mb=7500,
-    ),
+    # Overdrive / Balanced option
     DownloadableArtifact(
         id="gemma4:e4b",
-        name="Gemma 4 E4B — Balanced (Light)",
+        name="Gemma 4 E4B — Overdrive (Default)",
         category="ollama_model",
-        tier="balanced",
+        tier="overdrive",
         ollama_tag="gemma4:e4b",
         size_mb=3600,
     ),
-    # Overdrive
     DownloadableArtifact(
-        id="gemma4:26b",
-        name="Gemma 4 26B — Overdrive (Default)",
+        id="qwen3.5:9b",
+        name="Qwen 3.5 9B — Overdrive (Max)",
         category="ollama_model",
         tier="overdrive",
-        ollama_tag="gemma4:26b",
-        size_mb=16500,
-    ),
-    DownloadableArtifact(
-        id="qwen3.5:27b",
-        name="Qwen 3.5 27B — Overdrive",
-        category="ollama_model",
-        tier="overdrive",
-        ollama_tag="qwen3.5:27b",
-        size_mb=17000,
+        ollama_tag="qwen3.5:9b",
+        size_mb=5800,
     ),
 ]
 
@@ -418,6 +394,18 @@ class SetupManager:
             )
         return models
 
+    def resolve_stt_model_path(self) -> Optional[str]:
+        """Prefer `ggml-base.en.bin`, falling back to `ggml-tiny.en` if already present."""
+        candidates = (
+            os.path.join(self.models_dir, "ggml-base.en.bin"),
+            os.path.join(self.models_dir, "ggml-tiny.en-q5_1.bin"),
+            os.path.join(self.models_dir, "ggml-tiny.en.bin"),
+        )
+        for path in candidates:
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+        return None
+
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
             progress_copy = dict(self._progress)
@@ -430,14 +418,14 @@ class SetupManager:
             "whisper_cli": self.find_binary("whisper-cli"),
             "piper": self.find_binary("piper"),
         }
-        stt_path = os.path.join(self._runtime_dir, "models/ggml-tiny.en-q5_1.bin")
+        stt_path = self.resolve_stt_model_path()
         return {
             "runtime_dir": self._runtime_dir,
             "ollama_source": ollama_source,
             "binaries": {k: bool(v) for k, v in binaries.items()},
             "binary_paths": binaries,
-            "stt_model_installed": os.path.isfile(stt_path),
-            "stt_model_path": stt_path if os.path.isfile(stt_path) else None,
+            "stt_model_installed": bool(stt_path),
+            "stt_model_path": stt_path,
             "gaben_voice": self.detect_custom_gaben_voice(),
             "fallback_voice": self.detect_fallback_voice(),
             "models": self.list_installed_models(),

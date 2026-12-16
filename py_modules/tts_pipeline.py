@@ -28,6 +28,11 @@ from py_modules.permissions import PermissionManager, require_permission
 from py_modules.setup_manager import SetupManager
 
 
+def normalize_for_speech(text: str) -> str:
+    """Normalize brand/stylized casing for natural Piper TTS pronunciation."""
+    return re.sub(r"\bgaiben\b", "Gaben", text or "", flags=re.IGNORECASE)
+
+
 def sanitize_piper_config(config_path: str) -> int:
     """Strip multi-codepoint keys (`len(key) != 1`) from `phoneme_id_map` in a Piper `.onnx.json`.
 
@@ -237,11 +242,12 @@ class TTSPipeline:
             if os.path.isdir(espeak_dir):
                 piper_cmd.extend(["--espeak_data", espeak_dir])
 
+            spoken_text = normalize_for_speech(clean_text)
             play_cmd = [pw_play, wav_path]
             try:
                 synth = subprocess.run(
                     piper_cmd,
-                    input=clean_text,
+                    input=spoken_text,
                     text=True,
                     capture_output=True,
                     timeout=20,

@@ -102,8 +102,10 @@ export function useGaibenStatus() {
     async (id: string) => {
       const res = await approveAction(id);
       toaster.toast({
-        title: res.ok ? "gAIben Executed" : "gAIben Blocked",
-        body: res.ok ? "Action executed." : res.error || "Action blocked.",
+        title: res.ok ? "gAIben" : "gAIben Blocked",
+        body: res.ok
+          ? res.reply || "Action executed."
+          : res.error || "Action blocked.",
       });
       refresh();
     },

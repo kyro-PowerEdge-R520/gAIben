@@ -274,7 +274,7 @@ export const proposeAction = callable<
 >("propose_action");
 export const approveAction = callable<
   [action_id: string],
-  { ok: boolean; denied?: boolean; error?: string }
+  { ok: boolean; denied?: boolean; error?: string; reply?: string }
 >("approve_action");
 export const rejectAction = callable<[action_id: string], { ok: boolean }>("reject_action");
 export const getSuggestions = callable<[], SuggestionsResponse>("get_suggestions");

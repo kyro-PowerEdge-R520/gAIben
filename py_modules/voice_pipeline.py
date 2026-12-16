@@ -268,15 +268,15 @@ class VoicePipeline:
     def transcribe_wav(self, wav_path: str) -> str:
         """Transcribe a local WAV file via `whisper-cli` (`shell=False`, `Nice=15`)."""
         whisper_bin = self._setup.find_binary("whisper-cli")
-        stt_model = os.path.join(self._setup._runtime_dir, "models", "ggml-tiny.en-q5_1.bin")
+        stt_model = self._setup.resolve_stt_model_path()
         get_logger().info(
             "STT transcribe_wav | whisper_bin=%s | stt_model=%s (exists=%s) | wav=%s",
             whisper_bin,
             stt_model,
-            os.path.isfile(stt_model),
+            bool(stt_model and os.path.isfile(stt_model)),
             wav_path,
         )
-        if not whisper_bin or not os.path.isfile(stt_model):
+        if not whisper_bin or not stt_model:
             return ""
         cmd = [
             whisper_bin,

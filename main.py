@@ -166,6 +166,54 @@ class Plugin:
         res = self.llm.start(ollama_bin, preferred_tag, profile)
         return bool(res.get("ok"))
 
+    def _synthesize_tool_followup_sync(
+        self,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        tool_result: Dict[str, Any],
+        user_prompt: str = "",
+    ) -> str:
+        """Feed a completed tool result back to the LLM to generate a concise spoken answer."""
+        provider = str(self._settings.get("llm_provider", "ollama")).strip().lower()
+        compact_result = {
+            k: v
+            for k, v in tool_result.items()
+            if k not in ("command", "user_prompt")
+        }
+        result_json = json.dumps(compact_result, ensure_ascii=False)[:1200]
+        followup_prompt = (
+            f"The user asked: {user_prompt or '(action request)'}\n"
+            f"Tool `{tool_name}` with arguments {json.dumps(arguments, ensure_ascii=False)} "
+            f"returned: {result_json}\n"
+            "Give a concise 1-2 sentence spoken answer summarizing the result for the user. "
+            "Do not call any more tools."
+        )
+        reply_text = ""
+        try:
+            llm_res = self.llm.chat_completion(
+                user_message=followup_prompt,
+                gaben_persona=bool(self._settings.get("gaben_persona", True)),
+                provider=provider,
+                gemini_api_key=str(self._settings.get("gemini_api_key", "")),
+                gemini_model=str(self._settings.get("gemini_model", "gemini-4-hydrogen")),
+            )
+            if llm_res.get("ok"):
+                reply_text = (llm_res.get("reply") or "").strip()
+        except Exception as exc:
+            get_logger().warning("Tool follow-up LLM synthesis failed: %s", exc)
+
+        if not reply_text:
+            summary = str(tool_result.get("summary") or "").strip()
+            reply_text = summary if summary else f"Done. Executed {tool_name}."
+
+        self.voice.set_last_interaction(user_prompt, reply_text)
+        if self.permissions.is_enabled("tts_output"):
+            try:
+                self.tts.speak(reply_text)
+            except PermissionDeniedError:
+                pass
+        return reply_text
+
     def _handle_voice_transcript_sync(self, transcript: str, source: str) -> Dict[str, Any]:
         """Synchronous voice-to-LLM-to-action-to-TTS handler used by voice threads."""
         provider = str(self._settings.get("llm_provider", "ollama")).strip().lower()
@@ -200,14 +248,29 @@ class Plugin:
                 parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
             except json.JSONDecodeError:
                 parsed_args = {}
-            action_results.append(self.actions.propose_action(name, parsed_args, source=source))
+            action_results.append(
+                self.actions.propose_action(name, parsed_args, source=source, user_prompt=transcript)
+            )
 
-        reply_text = res.get("reply", "")
-        if reply_text and self.permissions.is_enabled("tts_output"):
-            try:
-                self.tts.speak(reply_text)
-            except PermissionDeniedError:
-                pass
+        reply_text = (res.get("reply") or "").strip()
+        # If any tool executed immediately (require_confirmation=False), synthesize a spoken answer from its result
+        executed_now = [a for a in action_results if not a.get("queued") and a.get("ok")]
+        if executed_now and not reply_text:
+            last_exec = executed_now[-1]
+            reply_text = self._synthesize_tool_followup_sync(
+                tool_name=str(last_exec.get("tool_name") or ""),
+                arguments=last_exec.get("arguments") or {},
+                tool_result=last_exec.get("result") or {},
+                user_prompt=transcript,
+            )
+        else:
+            if reply_text:
+                self.voice.set_last_interaction(transcript, reply_text)
+            if reply_text and self.permissions.is_enabled("tts_output"):
+                try:
+                    self.tts.speak(reply_text)
+                except PermissionDeniedError:
+                    pass
 
         return {
             "ok": True,
@@ -476,9 +539,24 @@ class Plugin:
         self._ensure_initialized()
         return self.actions.propose_action(tool_name, arguments, source="qam")
 
+    @_trace_rpc
     async def approve_action(self, action_id: str) -> Dict[str, Any]:
-        self._ensure_initialized()
-        return self.actions.approve_action(action_id)
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+
+        def _approve_and_respond() -> Dict[str, Any]:
+            res = self.actions.approve_action(action_id)
+            if res.get("ok"):
+                reply = self._synthesize_tool_followup_sync(
+                    tool_name=str(res.get("tool_name") or ""),
+                    arguments=res.get("arguments") or {},
+                    tool_result=res,
+                    user_prompt=str(res.get("user_prompt") or ""),
+                )
+                res["reply"] = reply
+            return res
+
+        return await asyncio.to_thread(_approve_and_respond)
 
     async def reject_action(self, action_id: str) -> Dict[str, Any]:
         self._ensure_initialized()

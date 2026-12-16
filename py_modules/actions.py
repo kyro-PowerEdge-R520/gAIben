@@ -121,6 +121,7 @@ class ActionRouter:
         tool_name: str,
         arguments: Dict[str, Any],
         source: str = "llm",
+        user_prompt: str = "",
     ) -> Dict[str, Any]:
         """Queue an action if `require_confirmation` is True; else execute immediately."""
         if not isinstance(arguments, dict):
@@ -134,6 +135,7 @@ class ActionRouter:
                 "arguments": arguments,
                 "summary": _summarize_action(tool_name, arguments),
                 "source": source,
+                "user_prompt": user_prompt,
                 "created_at": time.time(),
             }
             with self._lock:
@@ -147,7 +149,13 @@ class ActionRouter:
             return {"ok": True, "queued": True, "pending_action": card}
 
         result = self.execute_tool(tool_name, arguments)
-        return {"ok": result.get("ok", False), "queued": False, "result": result}
+        return {
+            "ok": result.get("ok", False),
+            "queued": False,
+            "tool_name": tool_name,
+            "arguments": arguments,
+            "result": result,
+        }
 
     def approve_action(self, action_id: str) -> Dict[str, Any]:
         with self._lock:
@@ -160,7 +168,12 @@ class ActionRouter:
             status="allowed",
             details={"action_id": action_id, "arguments": card["arguments"]},
         )
-        return self.execute_tool(card["tool_name"], card["arguments"])
+        res = self.execute_tool(card["tool_name"], card["arguments"])
+        if isinstance(res, dict):
+            res.setdefault("tool_name", card["tool_name"])
+            res.setdefault("arguments", card["arguments"])
+            res.setdefault("user_prompt", card.get("user_prompt", ""))
+        return res
 
     def reject_action(self, action_id: str) -> Dict[str, Any]:
         with self._lock:
