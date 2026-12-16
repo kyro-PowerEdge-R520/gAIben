@@ -20,11 +20,20 @@ export const SuggestionsPanel: FC = () => {
   const refresh = async () => {
     setLoading(true);
     try {
-      const [sug, pend] = await Promise.all([getSuggestions(), getPendingActions()]);
-      setData(sug);
-      setPending(pend);
-    } catch (err) {
-      console.error("Failed to fetch suggestions:", err);
+      const [sugRes, pendRes] = await Promise.allSettled([
+        getSuggestions(),
+        getPendingActions(),
+      ]);
+      if (sugRes.status === "fulfilled") {
+        setData(sugRes.value);
+      } else {
+        console.error("Failed to fetch suggestions:", sugRes.reason);
+      }
+      if (pendRes.status === "fulfilled") {
+        setPending(pendRes.value);
+      } else {
+        console.error("Failed to fetch pending actions:", pendRes.reason);
+      }
     } finally {
       setLoading(false);
     }

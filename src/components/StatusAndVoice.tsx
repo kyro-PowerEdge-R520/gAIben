@@ -37,23 +37,22 @@ export const StatusAndVoice: FC = () => {
   const [pttBusy, setPttBusy] = useState<boolean>(false);
   const [ttsBusy, setTtsBusy] = useState<boolean>(false);
 
-  const refresh = async () => {
-    try {
-      const [h, l, v, p, pend] = await Promise.all([
-        getHardwareInfo(),
-        getLLMStatus(),
-        getVoiceStatus(),
-        getPermissions(),
-        getPendingActions(),
-      ]);
-      setHwInfo(h);
-      setLlm(l);
-      setVoice(v);
-      setPerms(p);
-      setPending(pend);
-    } catch (err) {
-      console.error("Failed to refresh StatusAndVoice:", err);
-    }
+  const refresh = () => {
+    getHardwareInfo()
+      .then((h) => setHwInfo(h))
+      .catch((err) => console.error("Failed to fetch hardware info:", err));
+    getLLMStatus()
+      .then((l) => setLlm(l))
+      .catch((err) => console.error("Failed to fetch LLM status:", err));
+    getVoiceStatus()
+      .then((v) => setVoice(v))
+      .catch((err) => console.error("Failed to fetch voice status:", err));
+    getPermissions()
+      .then((p) => setPerms(p))
+      .catch((err) => console.error("Failed to fetch permissions:", err));
+    getPendingActions()
+      .then((pend) => setPending(pend))
+      .catch((err) => console.error("Failed to fetch pending actions:", err));
   };
 
   useEffect(() => {

@@ -136,7 +136,7 @@ class Plugin:
 
     async def _main(self) -> None:
         self.loop = asyncio.get_event_loop()
-        self._ensure_initialized()
+        await asyncio.to_thread(self._ensure_initialized)
         self.voice.sync_background_listeners()
         profile = self._active_profile()
         decky.logger.info(
@@ -194,7 +194,8 @@ class Plugin:
         }
 
     async def get_hardware_info(self) -> Dict[str, Any]:
-        self._ensure_initialized()
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
         mode_override = self._settings.get("mode_override", "auto")
         active_profile = self._active_profile()
         return {
@@ -256,8 +257,9 @@ class Plugin:
     # ------------------------------------------------------------------
 
     async def get_llm_status(self) -> Dict[str, Any]:
-        self._ensure_initialized()
-        status = self.llm.get_status()
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        status = await asyncio.to_thread(self.llm.get_status)
         status["gaben_persona"] = bool(self._settings.get("gaben_persona", True))
         status["selected_model_id"] = self._settings.get("selected_model_id", "")
         return status

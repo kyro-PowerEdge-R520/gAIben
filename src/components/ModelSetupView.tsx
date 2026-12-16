@@ -38,19 +38,16 @@ export const ModelSetupView: FC = () => {
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
 
-  const refreshAll = async () => {
-    try {
-      const [hw, llm, setup] = await Promise.all([
-        getHardwareInfo(),
-        getLLMStatus(),
-        getSetupStatus(),
-      ]);
-      setHwInfo(hw);
-      setLlmStatus(llm);
-      setSetupStatus(setup);
-    } catch (err) {
-      console.error("Failed to refresh model setup state:", err);
-    }
+  const refreshAll = () => {
+    getHardwareInfo()
+      .then((hw) => setHwInfo(hw))
+      .catch((err) => console.error("Failed to fetch hardware info:", err));
+    getLLMStatus()
+      .then((llm) => setLlmStatus(llm))
+      .catch((err) => console.error("Failed to fetch LLM status:", err));
+    getSetupStatus()
+      .then((setup) => setSetupStatus(setup))
+      .catch((err) => console.error("Failed to fetch setup status:", err));
   };
 
   useEffect(() => {
