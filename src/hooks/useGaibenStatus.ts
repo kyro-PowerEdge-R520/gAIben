@@ -13,6 +13,7 @@ import {
   PermissionsMap,
   rejectAction,
   sendTextPrompt,
+  setTtsVolume,
   setWakeWord,
   testGabenVoice,
   triggerPushToTalk,
@@ -149,6 +150,17 @@ export function useGaibenStatus() {
     [refresh]
   );
 
+  const handleTtsVolumeChange = useCallback(async (percent: number) => {
+    setVoice((prev) =>
+      prev ? { ...prev, tts: { ...prev.tts, volume_percent: percent } } : prev
+    );
+    try {
+      await setTtsVolume(percent);
+    } catch (err) {
+      console.error("Failed to save TTS volume:", err);
+    }
+  }, []);
+
   return {
     hwInfo,
     llm,
@@ -162,6 +174,7 @@ export function useGaibenStatus() {
     handlePTT,
     handleSendTextPrompt,
     handleTestVoice,
+    handleTtsVolumeChange,
     handleWakeWordToggle,
     handleApprove,
     handleReject,

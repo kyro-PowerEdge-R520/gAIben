@@ -32,7 +32,11 @@ from py_modules.permissions import (
     require_permission,
 )
 from py_modules.setup_manager import CATALOG_BY_ID, select_release_asset_url
-from py_modules.tts_pipeline import normalize_for_speech, sanitize_piper_config
+from py_modules.tts_pipeline import (
+    normalize_for_speech,
+    postprocess_tts_wav,
+    sanitize_piper_config,
+)
 from py_modules.voice_pipeline import DEFAULT_WAKE_WORD_CONFIG, match_wake_word
 
 
@@ -407,6 +411,38 @@ class TestEnvUtilsAndReset(unittest.TestCase):
                 normalize_for_speech("Hello from gAIben and GAIBEN!"),
                 "Hello from Gaben and Gaben!",
             )
+
+    def test_wav_peak_normalization_and_lead_in_silence(self) -> None:
+        import array
+        import wave
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = os.path.join(tmp, "quiet.wav")
+            sample_rate = 22050
+            orig_samples = array.array("h", [0, 5000, -5000, 2500, -2500] * 40)
+            with wave.open(wav_path, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sample_rate)
+                wf.writeframes(orig_samples.tobytes())
+
+            res = postprocess_tts_wav(wav_path, lead_in_ms=350, target_peak=31129, max_gain=4.0)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["original_peak"], 5000)
+            self.assertEqual(res["gain"], 4.0)
+
+            with wave.open(wav_path, "rb") as wf:
+                expected_lead = int(sample_rate * 350 / 1000)
+                self.assertEqual(wf.getnframes(), expected_lead + len(orig_samples))
+                out = array.array("h")
+                out.frombytes(wf.readframes(wf.getnframes()))
+
+            # Leading 350ms is pure silence
+            self.assertTrue(all(s == 0 for s in out[:expected_lead]))
+            # Quiet samples boosted 4x (5000 -> 20000) without overflowing int16
+            body = out[expected_lead:]
+            self.assertEqual(max(abs(s) for s in body), 20000)
+            self.assertTrue(all(-32768 <= s <= 32767 for s in body))
 
 
 if __name__ == "__main__":

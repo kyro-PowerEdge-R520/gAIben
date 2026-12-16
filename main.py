@@ -99,6 +99,7 @@ class Plugin:
         self.setup.set_ensure_ollama_callback(self._ensure_ollama_running_sync)
         self.vision = VisionCapture(self.permissions, audit_logger=self.audit)
         self.tts = TTSPipeline(self.permissions, self.setup, audit_logger=self.audit)
+        self.tts.set_volume_percent(int(self._settings.get("tts_volume_percent", 100)))
         self.actions = ActionRouter(
             self.permissions,
             audit_logger=self.audit,
@@ -121,6 +122,7 @@ class Plugin:
             "gemini_model": "gemini-4-hydrogen",
             "gemini_api_key": "",
             "gaben_persona": True,
+            "tts_volume_percent": 100,
             "selected_model_id": "",
             "wake_words": None,
         }
@@ -616,6 +618,21 @@ class Plugin:
             return {"ok": False, "denied": True, "error": str(exc)}
 
     @_trace_rpc
+    async def set_tts_volume(self, percent: int) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        clamped = self.tts.set_volume_percent(percent)
+        self._settings["tts_volume_percent"] = clamped
+        self._save_settings()
+        self.audit.log_event(
+            category="tts",
+            action="set_tts_volume",
+            status="ok",
+            details={"tts_volume_percent": clamped},
+        )
+        return {"ok": True, "tts_volume_percent": clamped}
+
+    @_trace_rpc
     async def get_recent_logs(self, lines: int = 80) -> Dict[str, Any]:
         if not getattr(self, "_initialized", False):
             await asyncio.to_thread(self._ensure_initialized)
@@ -709,6 +726,7 @@ class Plugin:
             await asyncio.to_thread(self._ensure_initialized)
         self._settings = self._default_settings()
         self._save_settings()
+        self.tts.set_volume_percent(100)
         perms = self.permissions.reset_all()
         self.voice.sync_background_listeners()
         self.audit.log_event(

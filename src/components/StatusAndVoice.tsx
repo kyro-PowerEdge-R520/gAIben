@@ -1,5 +1,12 @@
 import { FC, useState } from "react";
-import { ButtonItem, PanelSection, PanelSectionRow, TextField, ToggleField } from "@decky/ui";
+import {
+  ButtonItem,
+  PanelSection,
+  PanelSectionRow,
+  SliderField,
+  TextField,
+  ToggleField,
+} from "@decky/ui";
 import { useGaibenStatus } from "../hooks/useGaibenStatus";
 
 const WAKE_WORD_LIST = [
@@ -24,6 +31,7 @@ export const StatusAndVoice: FC = () => {
     handlePTT,
     handleSendTextPrompt,
     handleTestVoice,
+    handleTtsVolumeChange,
     handleWakeWordToggle,
     handleApprove,
     handleReject,
@@ -128,6 +136,19 @@ export const StatusAndVoice: FC = () => {
           >
             {promptBusy ? "Thinking..." : "Send to gAIben"}
           </ButtonItem>
+        </PanelSectionRow>
+
+        <PanelSectionRow>
+          <SliderField
+            label="gAIben Voice Volume"
+            value={voice?.tts?.volume_percent ?? 100}
+            min={0}
+            max={150}
+            step={5}
+            showValue={true}
+            valueSuffix="%"
+            onChange={handleTtsVolumeChange}
+          />
         </PanelSectionRow>
 
         <PanelSectionRow>

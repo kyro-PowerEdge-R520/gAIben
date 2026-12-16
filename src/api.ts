@@ -205,6 +205,7 @@ export interface VoiceStatus {
     active_voice: string;
     voice_model_ready: boolean;
     tts_permitted: boolean;
+    volume_percent: number;
   };
 }
 
@@ -304,6 +305,10 @@ export const testGabenVoice = callable<
   [],
   { ok: boolean; denied?: boolean; error?: string; voice?: string }
 >("test_gaben_voice");
+export const setTtsVolume = callable<
+  [percent: number],
+  { ok: boolean; tts_volume_percent: number }
+>("set_tts_volume");
 
 // Build Info & Diagnostic Logs RPCs
 export interface RecentLogsResponse {

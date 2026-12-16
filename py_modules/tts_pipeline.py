@@ -11,13 +11,16 @@ Gated by `@require_permission("tts_output")`. Optionally ducks game audio via
 
 from __future__ import annotations
 
+import array
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import wave
 from contextlib import contextmanager
 from typing import Any, Dict, Generator, Optional, Tuple
 
@@ -31,6 +34,74 @@ from py_modules.setup_manager import SetupManager
 def normalize_for_speech(text: str) -> str:
     """Normalize brand/stylized casing for natural Piper TTS pronunciation."""
     return re.sub(r"\bgaiben\b", "Gaben", text or "", flags=re.IGNORECASE)
+
+
+def postprocess_tts_wav(
+    wav_path: str,
+    lead_in_ms: int = 350,
+    target_peak: int = 31129,
+    max_gain: float = 4.0,
+) -> Dict[str, Any]:
+    """Peak-normalize a 16-bit PCM WAV (~95% full scale, capped gain) and prepend HDMI lead-in silence."""
+    if not wav_path or not os.path.isfile(wav_path):
+        return {"ok": False, "reason": "missing_file"}
+    try:
+        with wave.open(wav_path, "rb") as wf:
+            params = wf.getparams()
+            if params.sampwidth != 2:
+                return {"ok": False, "reason": f"unsupported_sampwidth:{params.sampwidth}"}
+            raw_frames = wf.readframes(params.nframes)
+    except (OSError, wave.Error) as exc:
+        get_logger().warning("WAV postprocess read failed (%s): %s", wav_path, exc)
+        return {"ok": False, "reason": str(exc)}
+
+    samples = array.array("h")
+    samples.frombytes(raw_frames)
+    if sys.byteorder == "big":
+        samples.byteswap()
+
+    peak = max((abs(s) for s in samples), default=0)
+    gain = 1.0
+    if peak > 0:
+        gain = min(float(max_gain), float(target_peak) / float(peak))
+        if abs(gain - 1.0) > 0.01:
+            for i, s in enumerate(samples):
+                scaled = int(round(s * gain))
+                if scaled > 32767:
+                    scaled = 32767
+                elif scaled < -32768:
+                    scaled = -32768
+                samples[i] = scaled
+
+    lead_frames = max(0, int(params.framerate * lead_in_ms / 1000))
+    lead_samples = array.array("h", [0] * (lead_frames * params.nchannels))
+    out_samples = lead_samples + samples
+    if sys.byteorder == "big":
+        out_samples.byteswap()
+
+    tmp_path = f"{wav_path}.norm.tmp"
+    try:
+        with wave.open(tmp_path, "wb") as out_wf:
+            out_wf.setnchannels(params.nchannels)
+            out_wf.setsampwidth(params.sampwidth)
+            out_wf.setframerate(params.framerate)
+            out_wf.writeframes(out_samples.tobytes())
+        os.replace(tmp_path, wav_path)
+        return {
+            "ok": True,
+            "original_peak": peak,
+            "gain": round(gain, 2),
+            "lead_in_ms": lead_in_ms,
+            "lead_frames": lead_frames,
+        }
+    except (OSError, wave.Error) as exc:
+        get_logger().warning("WAV postprocess write failed (%s): %s", wav_path, exc)
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        return {"ok": False, "reason": str(exc)}
 
 
 def sanitize_piper_config(config_path: str) -> int:
@@ -150,6 +221,15 @@ class TTSPipeline:
         self._setup = setup_manager
         self._audit = audit_logger
         self._speak_lock = threading.Lock()
+        self._volume_percent: int = 100
+
+    def get_volume_percent(self) -> int:
+        return self._volume_percent
+
+    def set_volume_percent(self, percent: int) -> int:
+        clamped = max(0, min(150, int(percent)))
+        self._volume_percent = clamped
+        return clamped
 
     def resolve_voice(self) -> Tuple[Optional[str], Optional[str], str]:
         """Return (onnx_path, config_path, voice_label)."""
@@ -171,6 +251,7 @@ class TTSPipeline:
             "voice_model_ready": bool(onnx_path),
             "gaben_voice": self._setup.detect_custom_gaben_voice(),
             "tts_permitted": self.permissions.is_enabled("tts_output"),
+            "volume_percent": self._volume_percent,
         }
 
     @require_permission("tts_output")
@@ -243,7 +324,8 @@ class TTSPipeline:
                 piper_cmd.extend(["--espeak_data", espeak_dir])
 
             spoken_text = normalize_for_speech(clean_text)
-            play_cmd = [pw_play, wav_path]
+            vol_scalar = max(0.0, min(1.5, self._volume_percent / 100.0))
+            play_cmd = [pw_play, "--volume", f"{vol_scalar:.2f}", wav_path]
             try:
                 synth = subprocess.run(
                     piper_cmd,
@@ -289,6 +371,9 @@ class TTSPipeline:
                         },
                     )
                     return {"ok": False, "error": f"Piper synthesis failed: {readable_err}"}
+
+                norm_info = postprocess_tts_wav(wav_path, lead_in_ms=350)
+                get_logger().info("TTS WAV postprocess: %r | volume=%.2f", norm_info, vol_scalar)
 
                 play_env = clean_subprocess_env(runtime_dir=self._setup._runtime_dir)
                 with duck_audio_if_permitted(self.permissions, self._audit):
