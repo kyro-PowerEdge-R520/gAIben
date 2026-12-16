@@ -36,6 +36,7 @@ from py_modules.llm_manager import (
     OLLAMA_HOST_PORT,
     detect_ollama_binary,
 )
+from py_modules.logger import get_logger, log_subprocess
 
 
 OLLAMA_LINUX_BUNDLE_URL = "https://ollama.com/download/ollama-linux-amd64.tgz"
@@ -278,14 +279,21 @@ class SetupManager:
 
         if name == "whisper-cli":
             # Check system PATH first (whisper-cli, whisper-cpp), then plugin-local bin/
+            checked: List[str] = []
             for sys_name in ("whisper-cli", "whisper-cpp"):
                 found = shutil.which(sys_name)
+                checked.append(f"PATH:{sys_name}={found}")
                 if found:
+                    get_logger().debug("find_binary(whisper-cli) matched %s | checked=%r", found, checked)
                     return found
             for local_name in ("whisper-cli", "whisper-cpp", "main"):
                 cand = os.path.join(self.bin_dir, local_name)
-                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                ok = os.path.isfile(cand) and os.access(cand, os.X_OK)
+                checked.append(f"{cand}={ok}")
+                if ok:
+                    get_logger().debug("find_binary(whisper-cli) matched %s | checked=%r", cand, checked)
                     return cand
+            get_logger().info("find_binary(whisper-cli) not found | checked=%r", checked)
             return None
 
         if name == "piper":
@@ -745,6 +753,7 @@ class SetupManager:
             self._progress["total_bytes"] = 0
             self._progress["percent"] = 0.0
 
+        get_logger().info("Downloading %s from %s -> %s", item.id, url, dest_path)
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "gAIben"},
@@ -754,6 +763,7 @@ class SetupManager:
         try:
             try:
                 with urllib.request.urlopen(req, timeout=30, context=ssl_ctx) as resp:
+                    get_logger().info("HTTP %s for %s (%s)", getattr(resp, "status", 200), item.id, url)
                     total = int(resp.headers.get("Content-Length") or 0)
                     with self._lock:
                         self._progress["total_bytes"] = total
@@ -889,6 +899,17 @@ class SetupManager:
 
         if item.category in ("ollama_runtime", "github_binary") and os.path.isfile(dest_path):
             os.chmod(dest_path, 0o755)
+
+        parent_dir = os.path.dirname(dest_path)
+        top_entries = sorted(os.listdir(parent_dir))[:25] if os.path.isdir(parent_dir) else []
+        get_logger().info(
+            "Installed %s -> %s (exists=%s) | dir_contents(%s)=%r",
+            item.id,
+            dest_path,
+            os.path.isfile(dest_path),
+            parent_dir,
+            top_entries,
+        )
 
         self._record_checksum(item.id, digest)
         self._audit.log_event(

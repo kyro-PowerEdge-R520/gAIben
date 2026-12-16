@@ -44,6 +44,8 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
     resetting,
     testingGemini,
     geminiTestResult,
+    recentLogs,
+    loadingLogs,
     handleModeChange,
     handleModelChange,
     handlePersonaToggle,
@@ -57,6 +59,7 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
     handleCancelDownload,
     handleResetAllSettings,
     cancelResetConfirm,
+    handleLoadRecentLogs,
   } = useModelSetup();
 
   const [apiKeyDraft, setApiKeyDraft] = useState<string>("");
@@ -438,6 +441,50 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
             <code>{buildInfo?.commit || "unknown"}</code>)
           </div>
         </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Diagnostic Logs (logs.log)">
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={loadingLogs}
+            onClick={() => handleLoadRecentLogs(80)}
+          >
+            {loadingLogs ? "Loading logs.log..." : "View / Refresh logs.log"}
+          </ButtonItem>
+        </PanelSectionRow>
+
+        {recentLogs && (
+          <>
+            <PanelSectionRow>
+              <div style={{ fontSize: "10px", opacity: 0.75, width: "100%", wordBreak: "break-all" }}>
+                Path: <code>{recentLogs.path}</code>
+              </div>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <pre
+                style={{
+                  width: "100%",
+                  maxHeight: "220px",
+                  overflowY: "auto",
+                  overflowX: "auto",
+                  margin: 0,
+                  padding: "var(--gaiben-space-sm)",
+                  borderRadius: "var(--gaiben-radius-md)",
+                  background: "var(--gaiben-bg-surface-subtle)",
+                  fontSize: "9px",
+                  lineHeight: "13px",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-all",
+                }}
+              >
+                {recentLogs.lines.length > 0
+                  ? recentLogs.lines.join("\n")
+                  : "No log lines written yet."}
+              </pre>
+            </PanelSectionRow>
+          </>
+        )}
       </PanelSection>
     </div>
   );

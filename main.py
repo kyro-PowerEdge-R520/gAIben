@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import subprocess
 import sys
+import traceback
 from dataclasses import asdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if PLUGIN_DIR not in sys.path:
@@ -32,11 +34,30 @@ from py_modules.llm_manager import (
     VALID_PROVIDERS,
     LLMManager,
 )
+from py_modules.logger import get_log_path, get_logger, init_logger, read_recent_logs
 from py_modules.permissions import PermissionDeniedError, PermissionManager
 from py_modules.setup_manager import SetupManager
 from py_modules.tts_pipeline import TTSPipeline
 from py_modules.vision_capture import VisionCapture
 from py_modules.voice_pipeline import VoicePipeline
+
+
+def _trace_rpc(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Decorator that logs full traceback to `logs.log` if an RPC raises an unhandled exception."""
+
+    @functools.wraps(func)
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await func(self, *args, **kwargs)
+        except Exception:
+            get_logger().error(
+                "Unhandled exception in RPC %s:\n%s",
+                func.__name__,
+                traceback.format_exc(),
+            )
+            raise
+
+    return wrapper
 
 
 class Plugin:
@@ -47,8 +68,21 @@ class Plugin:
             return
         self._settings_dir = decky.DECKY_PLUGIN_SETTINGS_DIR
         self._runtime_dir = decky.DECKY_PLUGIN_RUNTIME_DIR
+        self._log_dir = getattr(decky, "DECKY_PLUGIN_LOG_DIR", "")
         os.makedirs(self._settings_dir, exist_ok=True)
         os.makedirs(self._runtime_dir, exist_ok=True)
+
+        log_path = init_logger(log_dir=self._log_dir, runtime_dir=self._runtime_dir)
+        log = get_logger()
+        log.info(
+            "Initializing gAIben | log_path=%s | DECKY_PLUGIN_DIR=%s | RUNTIME_DIR=%s | SETTINGS_DIR=%s | LOG_DIR=%s | sys.path=%r",
+            log_path,
+            getattr(decky, "DECKY_PLUGIN_DIR", "<unset>"),
+            self._runtime_dir,
+            self._settings_dir,
+            self._log_dir,
+            sys.path,
+        )
 
         self.audit = AuditLogger(self._runtime_dir)
         self.permissions = PermissionManager(self._settings_dir, audit_logger=self.audit)
@@ -404,6 +438,7 @@ class Plugin:
         )
         return {"ok": True, "selected_model_id": self._settings["selected_model_id"]}
 
+    @_trace_rpc
     async def start_llm_server(self) -> Dict[str, Any]:
         if not getattr(self, "_initialized", False):
             await asyncio.to_thread(self._ensure_initialized)
@@ -420,6 +455,7 @@ class Plugin:
         self._ensure_initialized()
         return self.setup.get_status()
 
+    @_trace_rpc
     async def start_download(self, item_ids: List[str]) -> Dict[str, Any]:
         self._ensure_initialized()
         return self.setup.start_download(item_ids)
@@ -457,6 +493,7 @@ class Plugin:
         except PermissionDeniedError as exc:
             return {"ok": False, "denied": True, "error": str(exc), "suggestions": []}
 
+    @_trace_rpc
     async def send_text_prompt(self, prompt: str) -> Dict[str, Any]:
         self._ensure_initialized()
         res = await asyncio.to_thread(self._handle_voice_transcript_sync, prompt, "text_prompt")
@@ -484,6 +521,7 @@ class Plugin:
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "wake_words": self.voice.get_wake_words()}
 
+    @_trace_rpc
     async def trigger_push_to_talk(self) -> Dict[str, Any]:
         self._ensure_initialized()
         try:
@@ -491,12 +529,19 @@ class Plugin:
         except PermissionDeniedError as exc:
             return {"ok": False, "denied": True, "error": str(exc)}
 
+    @_trace_rpc
     async def test_gaben_voice(self) -> Dict[str, Any]:
         self._ensure_initialized()
         try:
             return await asyncio.to_thread(self.tts.test_voice)
         except PermissionDeniedError as exc:
             return {"ok": False, "denied": True, "error": str(exc)}
+
+    @_trace_rpc
+    async def get_recent_logs(self, lines: int = 80) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        return await asyncio.to_thread(read_recent_logs, lines)
 
     # ------------------------------------------------------------------
     # Beta Build Info & Manual On-Demand Git Updater

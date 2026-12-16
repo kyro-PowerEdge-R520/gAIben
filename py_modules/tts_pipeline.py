@@ -22,6 +22,7 @@ from typing import Any, Dict, Generator, Optional, Tuple
 
 from py_modules.audit import AuditLogger
 from py_modules.env_utils import clean_subprocess_env
+from py_modules.logger import get_logger, log_subprocess
 from py_modules.permissions import PermissionManager, require_permission
 from py_modules.setup_manager import SetupManager
 
@@ -156,6 +157,25 @@ class TTSPipeline:
             prev_ld = piper_env.get("LD_LIBRARY_PATH", "")
             piper_env["LD_LIBRARY_PATH"] = f"{piper_dir}:{prev_ld}" if prev_ld else piper_dir
 
+            sibling_sos = []
+            if os.path.isdir(piper_dir):
+                sibling_sos = sorted(
+                    f for f in os.listdir(piper_dir) if ".so" in f or f == "espeak-ng-data"
+                )
+            espeak_dir = os.path.join(piper_dir, "espeak-ng-data")
+            get_logger().info(
+                "TTS speak start | piper_bin=%s | piper_dir=%s | siblings=%r | espeak_dir=%s (exists=%s) | onnx=%s (%d bytes) | config=%s (%d bytes)",
+                piper_bin,
+                piper_dir,
+                sibling_sos,
+                espeak_dir,
+                os.path.isdir(espeak_dir),
+                onnx_path,
+                os.path.getsize(onnx_path) if os.path.isfile(onnx_path) else -1,
+                config_path,
+                os.path.getsize(config_path) if os.path.isfile(config_path) else -1,
+            )
+
             piper_cmd = [
                 piper_bin,
                 "--model",
@@ -165,7 +185,6 @@ class TTSPipeline:
                 "--output_file",
                 wav_path,
             ]
-            espeak_dir = os.path.join(piper_dir, "espeak-ng-data")
             if os.path.isdir(espeak_dir):
                 piper_cmd.extend(["--espeak_data", espeak_dir])
 
@@ -181,6 +200,15 @@ class TTSPipeline:
                     shell=False,
                     cwd=piper_dir,
                     env=piper_env,
+                )
+                log_subprocess(
+                    tag="piper_synthesize",
+                    cmd=piper_cmd,
+                    cwd=piper_dir,
+                    env=piper_env,
+                    returncode=synth.returncode,
+                    stdout=synth.stdout or "",
+                    stderr=synth.stderr or "",
                 )
                 if synth.returncode != 0:
                     full_stderr = (synth.stderr or "").strip()
@@ -207,6 +235,7 @@ class TTSPipeline:
                     )
                     return {"ok": False, "error": f"Piper synthesis failed: {readable_err}"}
 
+                play_env = clean_subprocess_env()
                 with duck_audio_if_permitted(self.permissions, self._audit):
                     play = subprocess.run(
                         play_cmd,
@@ -215,8 +244,16 @@ class TTSPipeline:
                         timeout=30,
                         check=False,
                         shell=False,
-                        env=clean_subprocess_env(),
+                        env=play_env,
                     )
+                log_subprocess(
+                    tag="pw_play",
+                    cmd=play_cmd,
+                    env=play_env,
+                    returncode=play.returncode,
+                    stdout=play.stdout or "",
+                    stderr=play.stderr or "",
+                )
 
                 ok = play.returncode == 0
                 self._audit.log_event(

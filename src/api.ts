@@ -305,8 +305,14 @@ export const testGabenVoice = callable<
   { ok: boolean; denied?: boolean; error?: string; voice?: string }
 >("test_gaben_voice");
 
-// Build Info RPC
+// Build Info & Diagnostic Logs RPCs
+export interface RecentLogsResponse {
+  path: string;
+  lines: string[];
+}
+
 export const getBuildInfo = callable<[], BuildInfo>("get_build_info");
+export const getRecentLogs = callable<[lines: number], RecentLogsResponse>("get_recent_logs");
 
 // First-Run Walkthrough & Reset RPCs
 export const getSetupCompleted = callable<[], { setup_completed: boolean }>(

@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from py_modules.audit import AuditLogger
 from py_modules.env_utils import clean_subprocess_env
+from py_modules.logger import get_logger, log_subprocess
 from py_modules.permissions import (
     PermissionDeniedError,
     PermissionManager,
@@ -232,23 +233,35 @@ class VoicePipeline:
             "s16",
             wav_path,
         ]
+        rec_env = clean_subprocess_env()
         try:
             proc = subprocess.Popen(
                 cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
                 shell=False,
-                env=clean_subprocess_env(),
+                env=rec_env,
                 preexec_fn=_nice_child,
             )
             time.sleep(max(0.5, min(duration_seconds, 12.0)))
             proc.terminate()
             try:
-                proc.wait(timeout=2)
+                out, err = proc.communicate(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                out, err = proc.communicate(timeout=2)
+            log_subprocess(
+                tag="pw_record",
+                cmd=cmd,
+                env=rec_env,
+                returncode=proc.returncode,
+                stdout=out or "",
+                stderr=err or "",
+            )
             return wav_path if os.path.isfile(wav_path) and os.path.getsize(wav_path) > 44 else None
-        except OSError:
+        except OSError as exc:
+            get_logger().error("pw-record failed to launch: %s", exc)
             return None
 
     @require_permission("mic_access")
@@ -256,6 +269,13 @@ class VoicePipeline:
         """Transcribe a local WAV file via `whisper-cli` (`shell=False`, `Nice=15`)."""
         whisper_bin = self._setup.find_binary("whisper-cli")
         stt_model = os.path.join(self._setup._runtime_dir, "models", "ggml-tiny.en-q5_1.bin")
+        get_logger().info(
+            "STT transcribe_wav | whisper_bin=%s | stt_model=%s (exists=%s) | wav=%s",
+            whisper_bin,
+            stt_model,
+            os.path.isfile(stt_model),
+            wav_path,
+        )
         if not whisper_bin or not os.path.isfile(stt_model):
             return ""
         cmd = [
@@ -268,6 +288,7 @@ class VoicePipeline:
             "-t",
             "2",
         ]
+        stt_env = clean_subprocess_env()
         try:
             res = subprocess.run(
                 cmd,
@@ -276,13 +297,22 @@ class VoicePipeline:
                 timeout=15,
                 check=False,
                 shell=False,
-                env=clean_subprocess_env(),
+                env=stt_env,
                 preexec_fn=_nice_child,
+            )
+            log_subprocess(
+                tag="whisper_cli",
+                cmd=cmd,
+                env=stt_env,
+                returncode=res.returncode,
+                stdout=res.stdout or "",
+                stderr=res.stderr or "",
             )
             if res.returncode != 0:
                 return ""
             return " ".join(line.strip() for line in res.stdout.splitlines() if line.strip()).strip()
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as exc:
+            get_logger().error("whisper-cli execution failed: %s", exc)
             return ""
 
     @require_permission("mic_access")

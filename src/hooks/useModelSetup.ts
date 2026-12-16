@@ -6,9 +6,11 @@ import {
   getBuildInfo,
   getHardwareInfo,
   getLLMStatus,
+  getRecentLogs,
   getSetupStatus,
   HardwareResponse,
   LLMStatus,
+  RecentLogsResponse,
   resetAllSettings,
   selectModel,
   setGabenPersona,
@@ -35,6 +37,8 @@ export function useModelSetup() {
   const [geminiTestResult, setGeminiTestResult] = useState<{ ok: boolean; message: string } | null>(
     null
   );
+  const [recentLogs, setRecentLogs] = useState<RecentLogsResponse | null>(null);
+  const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
 
   const refreshAll = useCallback(() => {
     getHardwareInfo()
@@ -255,6 +259,18 @@ export function useModelSetup() {
     setConfirmReset(false);
   }, []);
 
+  const handleLoadRecentLogs = useCallback(async (lines: number = 80) => {
+    setLoadingLogs(true);
+    try {
+      const res = await getRecentLogs(lines);
+      setRecentLogs(res);
+    } catch (err) {
+      toaster.toast({ title: "gAIben Logs Error", body: String(err) });
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, []);
+
   return {
     hwInfo,
     llmStatus,
@@ -265,6 +281,8 @@ export function useModelSetup() {
     resetting,
     testingGemini,
     geminiTestResult,
+    recentLogs,
+    loadingLogs,
     refreshAll,
     handleModeChange,
     handleModelChange,
@@ -279,5 +297,6 @@ export function useModelSetup() {
     handleCancelDownload,
     handleResetAllSettings,
     cancelResetConfirm,
+    handleLoadRecentLogs,
   };
 }

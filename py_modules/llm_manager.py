@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from py_modules.audit import AuditLogger
 from py_modules.env_utils import build_ssl_context, clean_subprocess_env
 from py_modules.hardware_detect import ModeProfile
+from py_modules.logger import get_logger
 from py_modules.permissions import PermissionManager, require_permission
 
 
@@ -505,6 +506,7 @@ class LLMManager:
                 permission="cloud_llm",
                 details={"model": chosen_model, "http_status": exc.code, "error": err_body},
             )
+            get_logger().error("Gemini HTTP %s (model=%s): %s", exc.code, chosen_model, err_body)
             return {"ok": False, "error": f"Gemini API HTTP {exc.code}: {err_body or exc.reason}"}
         except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError) as exc:
             self._audit.log_event(
@@ -663,6 +665,7 @@ class LLMManager:
                 status="error",
                 details={"error": str(exc), "model": model_tag},
             )
+            get_logger().error("Ollama chat_completion error (model=%s): %s", model_tag, exc)
             return {"ok": False, "error": f"Local Ollama request failed: {exc}"}
 
         with self._lock:

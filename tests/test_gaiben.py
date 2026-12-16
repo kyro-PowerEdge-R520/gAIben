@@ -24,6 +24,7 @@ from py_modules.llm_manager import (
     LLMManager,
     detect_ollama_binary,
 )
+from py_modules.logger import init_logger, log_subprocess, read_recent_logs
 from py_modules.permissions import (
     DEFAULT_PERMISSIONS,
     PermissionDeniedError,
@@ -333,6 +334,29 @@ class TestEnvUtilsAndReset(unittest.TestCase):
             select_release_asset_url(piper_assets, piper_pattern),
             "https://example.com/piper_linux_x86_64.tar.gz",
         )
+
+    def test_diagnostic_logger_and_subprocess_redaction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = init_logger(log_dir=tmp)
+            self.assertEqual(log_path, os.path.join(tmp, "logs.log"))
+
+            log_subprocess(
+                tag="piper_test",
+                cmd=["/usr/bin/false", "--key", "AIzaSySecretLoggerKey999999999999"],
+                cwd=tmp,
+                env={"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/tmp/piper"},
+                returncode=1,
+                stdout="out_line",
+                stderr="error with AIzaSySecretLoggerKey999999999999",
+            )
+            recent = read_recent_logs(lines=40)
+            self.assertEqual(recent["path"], log_path)
+            joined = "\n".join(recent["lines"])
+            self.assertIn("[subprocess:piper_test]", joined)
+            self.assertIn("rc=1", joined)
+            self.assertIn("out_line", joined)
+            self.assertNotIn("AIzaSySecretLoggerKey999999999999", joined)
+            self.assertIn("[REDACTED_API_KEY]", joined)
 
 
 if __name__ == "__main__":
