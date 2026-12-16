@@ -14,7 +14,7 @@ gAIben allows the user to trigger voice commands (via Push-to-Talk or local wake
    - Keep `plugin.json` (name: `gAIben`), `package.json` build scripts, and `rollup.config.js` intact and valid for `pnpm run build`.
    - Keep the Python backend in `main.py` (with modular helper files inside a `py_modules/` directory) and the Quick Access Menu (QAM) frontend in `src/index.tsx` (with components in `src/components/`).
 2. **Strict Local-First & Air-Gapped by Default:**
-   - All LLM inference must run locally via `llama.cpp` (`llama-server`) bound strictly to `127.0.0.1:8080` (NEVER `0.0.0.0`).
+   - All LLM inference must run locally via `llama.cpp` (`llama-server`) bound strictly to `127.0.0.1:8181` (NEVER `0.0.0.0`).
    - All speech-to-text (STT) must run locally via `whisper.cpp` (`whisper-cli`).
    - All wake-word detection must run 100% locally (via `openWakeWord` ONNX models or a lightweight local VAD + `whisper.cpp` tiny trigger) with zero cloud audio streaming.
    - All text-to-speech (TTS) must run locally via **Piper TTS** (`piper` binary) using a local `.onnx` voice model (supporting a user-supplied custom GabeN `.onnx` + `.onnx.json` model dropped into `decky.DECKY_PLUGIN_RUNTIME_DIR/voices/gaben/`, with a clean local male fallback voice).
@@ -79,7 +79,7 @@ Organize the repository cleanly:
   - `hardware_detect.py` — Host DMI, RAM, VRAM, and CPU detector + mode recommender (`auto`, `feather`, `portable`, `balanced`, `overdrive`).
   - `permissions.py` — `permissions.json` manager, deny-by-default schema, and `@require_permission("...")` decorator.
   - `audit.py` — Thread-safe audit logger (ring buffer + JSONL persistence + redaction of any sensitive paths).
-  - `llm_manager.py` — Manages the local `llama-server` sidecar (`127.0.0.1:8080`) using flags from the active hardware mode, handles idle auto-unload timers, health checks, OpenAI-compatible `/v1/chat/completions` calls with JSON tool definitions, and an optional **gAIben Persona** toggle (concise, calm, dry deadpan wit so responses stay short and don't ramble over gameplay).
+  - `llm_manager.py` — Manages the local `llama-server` sidecar (`127.0.0.1:8181`) using flags from the active hardware mode, handles idle auto-unload timers, health checks, OpenAI-compatible `/v1/chat/completions` calls with JSON tool definitions, and an optional **gAIben Persona** toggle (concise, calm, dry deadpan wit so responses stay short and don't ramble over gameplay).
   - `voice_pipeline.py` — `evdev` controller chord push-to-talk listener, local wake-word listener (`Hey, Steam`, `Steam`, `Computer`, `Hey, GabeN`, `Hey Gabe`, `Gabe`), PipeWire mic recording (`pw-record`), PipeWire game audio ducking (`wpctl`), and `whisper.cpp` transcription.
   - `tts_pipeline.py` — Local **Piper TTS** engine that synthesizes gAIben's responses to a temporary WAV file and plays them via `pw-play` while temporarily ducking game audio (if `audio_control` is enabled). Automatically loads a custom GabeN voice model from `decky.DECKY_PLUGIN_RUNTIME_DIR/voices/gaben/` (`.onnx` + `.onnx.json`) when present, falling back to a default local Piper male voice if not yet installed.
   - `vision_capture.py` — On-demand single-frame capture from the `gamescope` PipeWire video node via GStreamer (`gst-launch-1.0 pipewiresrc`), immediately releasing the stream after grabbing 1 frame.
@@ -125,7 +125,7 @@ All capability flags MUST default to `false`:
 ---
 
 ## 7. LLM Tool-Calling Schema
-Configure the system prompt and OpenAI-compatible `tools` array for `llama-server` (`127.0.0.1:8080`) with strict, minimal JSON schemas:
+Configure the system prompt and OpenAI-compatible `tools` array for `llama-server` (`127.0.0.1:8181`) with strict, minimal JSON schemas:
 1. `set_gamescope_fps(fps: int)` — Requires `gamescope_control`.
 2. `set_gamescope_fsr(enabled: bool, sharpness: int)` — Requires `gamescope_control`.
 3. `set_gamescope_hdr(enabled: bool)` — Requires `gamescope_control`.
@@ -149,7 +149,7 @@ Execute the build in these exact phases. After completing each phase, run linter
 - Verify `pnpm run build` succeeds cleanly with zero TypeScript or Rollup errors.
 
 ### Phase 2: Local Inference Sidecar (`llama-server`) & Model Setup
-- Implement `py_modules/llm_manager.py` to spawn/monitor `llama-server` strictly on `127.0.0.1:8080` with `Nice=15`, applying the flags and idle auto-unload rules from the active hardware mode (`feather` / `portable` / `balanced` / `overdrive`), handling `/v1/chat/completions` requests with tool calling, and including the optional **gAIben Persona** toggle.
+- Implement `py_modules/llm_manager.py` to spawn/monitor `llama-server` strictly on `127.0.0.1:8181` with `Nice=15`, applying the flags and idle auto-unload rules from the active hardware mode (`feather` / `portable` / `balanced` / `overdrive`), handling `/v1/chat/completions` requests with tool calling, and including the optional **gAIben Persona** toggle.
 - Implement `py_modules/setup_manager.py` for transparent downloading and SHA256 verification of `llama-server`, `whisper.cpp`, `piper`, a fallback Piper voice, and GGUF models matching the 4 tiers into `decky.DECKY_PLUGIN_RUNTIME_DIR`.
 - Build `src/components/ModelSetupView.tsx` (including the Hardware Profile selector, detected specs readout, and custom GabeN `.onnx` voice detector).
 

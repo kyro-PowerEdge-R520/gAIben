@@ -1,7 +1,7 @@
 """Isolated local `llama-server` sidecar manager for gAIben.
 
 Constraints enforced:
-- Binds STRICTLY to `127.0.0.1:8080` (never `0.0.0.0`).
+- Binds STRICTLY to `127.0.0.1:8181` (never `0.0.0.0`).
 - Runs as an isolated child process with `Nice=15` and idle I/O scheduling
   (`ionice -c 3` when available) so inference never crashes Decky Loader or
   causes frame-time spikes.
@@ -29,7 +29,7 @@ from py_modules.hardware_detect import ModeProfile
 
 
 LLAMA_HOST = "127.0.0.1"
-LLAMA_PORT = 8080
+LLAMA_PORT = 8181
 LLAMA_BASE_URL = f"http://{LLAMA_HOST}:{LLAMA_PORT}"
 
 
@@ -197,7 +197,7 @@ class LLMManager:
             return self._proc is not None and self._proc.poll() is None
 
     def check_health(self) -> bool:
-        """Query `http://127.0.0.1:8080/health` strictly on loopback."""
+        """Query `http://127.0.0.1:8181/health` strictly on loopback."""
         if not self.is_running():
             return False
         try:
@@ -234,7 +234,7 @@ class LLMManager:
         model_path: str,
         profile: ModeProfile,
     ) -> List[str]:
-        """Construct the exact `llama-server` argument list (always 127.0.0.1:8080)."""
+        """Construct the exact `llama-server` argument list (always 127.0.0.1:8181)."""
         cmd: List[str] = []
         ionice_bin = shutil.which("ionice")
         if ionice_bin:
@@ -370,7 +370,7 @@ class LLMManager:
         context_note: str = "",
         timeout_seconds: int = 45,
     ) -> Dict[str, Any]:
-        """Call local `http://127.0.0.1:8080/v1/chat/completions` with JSON tools."""
+        """Call local `http://127.0.0.1:8181/v1/chat/completions` with JSON tools."""
         if not self.is_running():
             return {"ok": False, "error": "llama-server is not running."}
 

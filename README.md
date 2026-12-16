@@ -6,7 +6,7 @@
 
 ## Privacy Guarantees (Air-Gapped by Default)
 
-- **100% Local Inference:** `llama-server` (`llama.cpp`) runs as an isolated low-priority child process (`Nice=15`, `ionice -c 3`) bound **strictly to `127.0.0.1:8080`** (never `0.0.0.0`).
+- **100% Local Inference:** `llama-server` (`llama.cpp`) runs as an isolated low-priority child process (`Nice=15`, `ionice -c 3`) bound **strictly to `127.0.0.1:8181`** (never `0.0.0.0`).
 - **100% Local Speech-to-Text & Wake Words:** Microphone audio is captured via PipeWire (`pw-record`) and processed locally via `whisper.cpp` (`whisper-cli`). Audio never leaves your device.
 - **100% Local Text-to-Speech:** Spoken replies are synthesized locally via **Piper TTS** and played via `pw-play`.
 - **Deny-by-Default Backend Permissions:** Every capability in `permissions.json` (`~/homebrew/settings/gAIben/permissions.json`) defaults to `false` (`require_confirmation` defaults to `true`) and is enforced in Python via `@require_permission(...)` before any command, audio capture, D-Bus call, or network request runs.
@@ -14,11 +14,11 @@
 - **Radical Transparency:** Every wake-word trigger, transcript, TTS utterance, captured frame metadata, exact `busctl`/`wpctl` command, and allowed/denied permission check is recorded in `~/homebrew/data/gAIben/audit_log.jsonl` and visible live in the QAM **Audit Log** tab.
 
 ### Verify Loopback-Only Binding
-While `llama-server` is running, verify in a terminal that it listens only on `127.0.0.1:8080`:
+While `llama-server` is running, verify in a terminal that it listens only on `127.0.0.1:8181`:
 
 ```bash
-ss -tlnp | grep 8080
-# Expected output: LISTEN ... 127.0.0.1:8080 ... users:(("llama-server",...))
+ss -tlnp | grep 8181
+# Expected output: LISTEN ... 127.0.0.1:8181 ... users:(("llama-server",...))
 ```
 
 ---

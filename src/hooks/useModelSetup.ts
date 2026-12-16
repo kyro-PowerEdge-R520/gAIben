@@ -103,7 +103,7 @@ export function useModelSetup() {
         toaster.toast({
           title: "gAIben LLM",
           body: res.ok
-            ? "llama-server started on 127.0.0.1:8080."
+            ? "llama-server started on 127.0.0.1:8181."
             : res.error || "Could not start llama-server.",
         });
       }

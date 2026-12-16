@@ -56,7 +56,7 @@ export const StatusAndVoice: FC = () => {
               </div>
             )}
             <div style={{ fontSize: "10px", opacity: 0.7, marginTop: "2px" }}>
-              Sidecar: 127.0.0.1:8080 (Air-gapped loopback) • PTT Chord:{" "}
+              Sidecar: 127.0.0.1:8181 (Air-gapped loopback) • PTT Chord:{" "}
               {voice?.ptt_chord || "Steam + L4"}
             </div>
           </div>

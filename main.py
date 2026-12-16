@@ -6,8 +6,13 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
+
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+if PLUGIN_DIR not in sys.path:
+    sys.path.insert(0, PLUGIN_DIR)
 
 import decky
 

@@ -93,7 +93,7 @@ export const ModelSetupView: FC = () => {
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Local LLM Sidecar (127.0.0.1:8080)">
+      <PanelSection title="Local LLM Sidecar (127.0.0.1:8181)">
         <PanelSectionRow>
           <div style={{ fontSize: "12px", width: "100%" }}>
             Status:{" "}

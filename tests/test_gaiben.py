@@ -204,7 +204,8 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
             self.assertEqual(LLAMA_HOST, "127.0.0.1")
             self.assertNotIn("0.0.0.0", cmd)
             port_idx = cmd.index("--port")
-            self.assertEqual(cmd[port_idx + 1], str(LLAMA_PORT))
+            self.assertEqual(LLAMA_PORT, 8181)
+            self.assertEqual(cmd[port_idx + 1], "8181")
 
 
 if __name__ == "__main__":
