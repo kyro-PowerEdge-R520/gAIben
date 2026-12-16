@@ -8,6 +8,7 @@ import unittest
 
 from py_modules.actions import ActionRouter
 from py_modules.audit import AuditLogger, redact_text
+from py_modules.env_utils import build_ssl_context, clean_subprocess_env
 from py_modules.hardware_detect import (
     HardwareInfo,
     MODE_PROFILES,
@@ -206,6 +207,46 @@ class TestActionsVoiceAndLLM(unittest.TestCase):
             port_idx = cmd.index("--port")
             self.assertEqual(LLAMA_PORT, 8181)
             self.assertEqual(cmd[port_idx + 1], "8181")
+
+
+class TestEnvUtilsAndReset(unittest.TestCase):
+    def test_clean_subprocess_env_strips_pyinstaller_ld_library_path(self) -> None:
+        polluted = {
+            "PATH": "/tmp/_MEI0000f1ec6iFmaH:/usr/local/bin:/usr/bin",
+            "LD_LIBRARY_PATH": "/tmp/_MEI0000f1ec6iFmaH:/usr/lib",
+            "PYTHONHOME": "/tmp/_MEI0000f1ec6iFmaH",
+        }
+        cleaned = clean_subprocess_env(polluted)
+        self.assertEqual(cleaned["LD_LIBRARY_PATH"], "/usr/lib")
+        self.assertEqual(cleaned["PATH"], "/usr/local/bin:/usr/bin")
+        self.assertNotIn("PYTHONHOME", cleaned)
+
+        # Restores LD_LIBRARY_PATH_ORIG when set by PyInstaller
+        with_orig = {
+            "LD_LIBRARY_PATH": "/tmp/_MEI12345",
+            "LD_LIBRARY_PATH_ORIG": "",
+        }
+        cleaned2 = clean_subprocess_env(with_orig)
+        self.assertNotIn("LD_LIBRARY_PATH", cleaned2)
+        self.assertNotIn("LD_LIBRARY_PATH_ORIG", cleaned2)
+
+    def test_build_ssl_context_and_permissions_reset(self) -> None:
+        import ssl
+
+        ctx = build_ssl_context()
+        self.assertIsInstance(ctx, ssl.SSLContext)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            pm = PermissionManager(tmp, audit_logger=audit)
+            pm.set_permission("mic_access", True)
+            pm.set_permission("gamescope_control", True)
+            pm.set_permission("require_confirmation", False)
+
+            reset = pm.reset_all()
+            self.assertFalse(reset["mic_access"])
+            self.assertFalse(reset["gamescope_control"])
+            self.assertTrue(reset["require_confirmation"])
 
 
 if __name__ == "__main__":

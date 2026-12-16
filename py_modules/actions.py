@@ -21,6 +21,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import build_ssl_context, clean_subprocess_env
 from py_modules.permissions import (
     PermissionDeniedError,
     PermissionManager,
@@ -50,6 +51,7 @@ def _run_cmd(cmd: List[str], timeout: int = 5) -> Dict[str, Any]:
             timeout=timeout,
             check=False,
             shell=False,
+            env=clean_subprocess_env(),
         )
         return {
             "ok": res.returncode == 0,
@@ -401,7 +403,7 @@ class ActionRouter:
             headers={"User-Agent": "gAIben-Decky-Plugin/0.1.0"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=8, context=build_ssl_context()) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
             abstract = (data.get("AbstractText") or "").strip()
             heading = (data.get("Heading") or "").strip()

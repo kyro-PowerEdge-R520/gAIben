@@ -25,6 +25,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import clean_subprocess_env
 from py_modules.hardware_detect import ModeProfile
 
 
@@ -281,6 +282,7 @@ class LLMManager:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     shell=False,
+                    env=clean_subprocess_env(),
                     preexec_fn=_set_low_priority,
                 )
             except OSError as exc:

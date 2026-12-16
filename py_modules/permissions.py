@@ -135,6 +135,21 @@ class PermissionManager:
             )
         return snapshot
 
+    def reset_all(self) -> Dict[str, bool]:
+        """Reset all permissions back to deny-by-default (`require_confirmation=True`)."""
+        with self._lock:
+            self._permissions = dict(DEFAULT_PERMISSIONS)
+            self._save_unlocked()
+            snapshot = dict(self._permissions)
+        if self._audit:
+            self._audit.log_event(
+                category="permission",
+                action="permissions_reset_defaults",
+                status="ok",
+                details={"permissions": snapshot},
+            )
+        return snapshot
+
     def enforce(self, *required_permissions: str, action_name: str = "") -> None:
         """Check all required permissions; log allowed or denied to AuditLogger."""
         for perm in required_permissions:

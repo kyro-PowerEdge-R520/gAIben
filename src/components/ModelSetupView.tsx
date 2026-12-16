@@ -17,7 +17,11 @@ const MODE_OPTIONS = [
   { data: "overdrive", label: "Overdrive (Advanced — 16 GB+ VRAM)" },
 ];
 
-export const ModelSetupView: FC = () => {
+interface ModelSetupViewProps {
+  onResetToWizard?: () => void;
+}
+
+export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => {
   const {
     hwInfo,
     llmStatus,
@@ -27,6 +31,8 @@ export const ModelSetupView: FC = () => {
     updating,
     confirmUpdate,
     updateResult,
+    confirmReset,
+    resetting,
     handleModeChange,
     handleModelChange,
     handlePersonaToggle,
@@ -35,6 +41,8 @@ export const ModelSetupView: FC = () => {
     handleCancelDownload,
     handleBetaUpdate,
     cancelBetaUpdateConfirm,
+    handleResetAllSettings,
+    cancelResetConfirm,
   } = useModelSetup();
 
   const modelOptions = (setupStatus?.models || []).map((m) => ({
@@ -250,6 +258,33 @@ export const ModelSetupView: FC = () => {
                 ? `Updated cleanly to commit ${updateResult.commit || "latest"}.`
                 : `Update error: ${updateResult.error || "Unknown error"}`}
             </div>
+          </PanelSectionRow>
+        )}
+
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={resetting}
+            description={
+              confirmReset
+                ? "Click again to reset all settings & permissions to deny-by-default and re-run the walkthrough."
+                : "Resets settings.json and permissions.json to defaults and opens the setup walkthrough."
+            }
+            onClick={() => handleResetAllSettings(onResetToWizard)}
+          >
+            {resetting
+              ? "Resetting..."
+              : confirmReset
+              ? "Confirm Reset & Re-run Walkthrough"
+              : "Reset Settings & Re-run Walkthrough"}
+          </ButtonItem>
+        </PanelSectionRow>
+
+        {confirmReset && !resetting && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={cancelResetConfirm}>
+              Cancel Reset
+            </ButtonItem>
           </PanelSectionRow>
         )}
 

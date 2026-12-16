@@ -15,6 +15,8 @@ import subprocess
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from py_modules.env_utils import clean_subprocess_env
+
 
 VALID_MODES = ("auto", "feather", "portable", "balanced", "overdrive")
 
@@ -197,6 +199,7 @@ def _detect_nvidia_vram_gb() -> float:
             timeout=3,
             check=False,
             shell=False,
+            env=clean_subprocess_env(),
         )
         if res.returncode != 0:
             return 0.0

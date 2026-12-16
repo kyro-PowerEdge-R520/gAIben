@@ -14,6 +14,7 @@ import tempfile
 from typing import Any, Dict
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import clean_subprocess_env
 from py_modules.permissions import PermissionManager, require_permission
 
 
@@ -66,6 +67,7 @@ class VisionCapture:
                 timeout=8,
                 check=False,
                 shell=False,
+                env=clean_subprocess_env(),
             )
             size_bytes = os.path.getsize(png_path) if os.path.isfile(png_path) else 0
             ok = res.returncode == 0 and size_bytes > 0

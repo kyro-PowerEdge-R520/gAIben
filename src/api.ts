@@ -277,3 +277,15 @@ export const testGabenVoice = callable<
 // Beta Build & Updater RPCs
 export const getBuildInfo = callable<[], BuildInfo>("get_build_info");
 export const runBetaUpdate = callable<[], BetaUpdateResult>("run_beta_update");
+
+// First-Run Walkthrough & Reset RPCs
+export const getSetupCompleted = callable<[], { setup_completed: boolean }>(
+  "get_setup_completed"
+);
+export const completeSetup = callable<[], { ok: boolean; setup_completed: boolean }>(
+  "complete_setup"
+);
+export const resetAllSettings = callable<
+  [],
+  { ok: boolean; setup_completed: boolean; permissions: PermissionsMap }
+>("reset_all_settings");

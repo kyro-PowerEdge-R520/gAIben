@@ -31,6 +31,7 @@ import wave
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import clean_subprocess_env
 from py_modules.permissions import (
     PermissionDeniedError,
     PermissionManager,
@@ -232,6 +233,7 @@ class VoicePipeline:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 shell=False,
+                env=clean_subprocess_env(),
                 preexec_fn=_nice_child,
             )
             time.sleep(max(0.5, min(duration_seconds, 12.0)))
@@ -269,6 +271,7 @@ class VoicePipeline:
                 timeout=15,
                 check=False,
                 shell=False,
+                env=clean_subprocess_env(),
                 preexec_fn=_nice_child,
             )
             if res.returncode != 0:

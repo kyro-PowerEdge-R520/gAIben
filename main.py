@@ -18,6 +18,7 @@ import decky
 
 from py_modules.actions import ActionRouter
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import clean_subprocess_env
 from py_modules.hardware_detect import (
     VALID_MODES,
     HardwareInfo,
@@ -68,13 +69,17 @@ class Plugin:
         self.voice.load_wake_words(self._settings.get("wake_words"))
         self._initialized = True
 
-    def _load_settings(self) -> Dict[str, Any]:
-        defaults: Dict[str, Any] = {
+    def _default_settings(self) -> Dict[str, Any]:
+        return {
+            "setup_completed": False,
             "mode_override": "auto",
             "gaben_persona": True,
             "selected_model_id": "",
             "wake_words": None,
         }
+
+    def _load_settings(self) -> Dict[str, Any]:
+        defaults = self._default_settings()
         if os.path.isfile(self._settings_path):
             try:
                 with open(self._settings_path, "r", encoding="utf-8") as f:
@@ -435,6 +440,7 @@ class Plugin:
                         timeout=3,
                         check=False,
                         shell=False,
+                        env=clean_subprocess_env(),
                     )
                     if res.returncode == 0 and res.stdout.strip():
                         info["commit"] = res.stdout.strip()
@@ -476,6 +482,7 @@ class Plugin:
         )
 
         def _exec_update() -> Dict[str, Any]:
+            clean_env = clean_subprocess_env()
             try:
                 res = subprocess.run(
                     ["bash", script_path],
@@ -485,6 +492,7 @@ class Plugin:
                     timeout=180,
                     check=False,
                     shell=False,
+                    env=clean_env,
                 )
                 commit_res = subprocess.run(
                     ["git", "-C", repo_dir, "rev-parse", "--short", "HEAD"],
@@ -493,6 +501,7 @@ class Plugin:
                     timeout=3,
                     check=False,
                     shell=False,
+                    env=clean_env,
                 )
                 new_commit = commit_res.stdout.strip() if commit_res.returncode == 0 else info.get("commit", "unknown")
                 output = (res.stdout or "").strip()
@@ -519,3 +528,44 @@ class Plugin:
             },
         )
         return result
+
+    # ------------------------------------------------------------------
+    # First-Run Setup Walkthrough & Reset All Settings
+    # ------------------------------------------------------------------
+
+    async def get_setup_completed(self) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        return {"setup_completed": bool(self._settings.get("setup_completed", False))}
+
+    async def complete_setup(self) -> Dict[str, Any]:
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        self._settings["setup_completed"] = True
+        self._save_settings()
+        self.audit.log_event(
+            category="system",
+            action="setup_walkthrough_completed",
+            status="ok",
+        )
+        return {"ok": True, "setup_completed": True}
+
+    async def reset_all_settings(self) -> Dict[str, Any]:
+        """Reset settings.json and permissions.json to strict defaults and re-arm SetupWizard."""
+        if not getattr(self, "_initialized", False):
+            await asyncio.to_thread(self._ensure_initialized)
+        self._settings = self._default_settings()
+        self._save_settings()
+        perms = self.permissions.reset_all()
+        self.voice.sync_background_listeners()
+        self.audit.log_event(
+            category="system",
+            action="reset_all_settings",
+            status="ok",
+            details={"setup_completed": False, "mode_override": "auto"},
+        )
+        return {
+            "ok": True,
+            "setup_completed": False,
+            "permissions": perms,
+        }

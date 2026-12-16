@@ -10,6 +10,7 @@ import {
   getSetupStatus,
   HardwareResponse,
   LLMStatus,
+  resetAllSettings,
   runBetaUpdate,
   selectModel,
   setGabenPersona,
@@ -29,6 +30,8 @@ export function useModelSetup() {
   const [updating, setUpdating] = useState<boolean>(false);
   const [confirmUpdate, setConfirmUpdate] = useState<boolean>(false);
   const [updateResult, setUpdateResult] = useState<BetaUpdateResult | null>(null);
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
+  const [resetting, setResetting] = useState<boolean>(false);
 
   const refreshAll = useCallback(() => {
     getHardwareInfo()
@@ -169,6 +172,38 @@ export function useModelSetup() {
     setConfirmUpdate(false);
   }, []);
 
+  const handleResetAllSettings = useCallback(
+    async (onReset?: () => void) => {
+      if (!confirmReset) {
+        setConfirmReset(true);
+        return;
+      }
+      setConfirmReset(false);
+      setResetting(true);
+      try {
+        const res = await resetAllSettings();
+        if (res.ok) {
+          toaster.toast({
+            title: "gAIben Settings Reset",
+            body: "All settings and permissions reset to defaults. Launching walkthrough...",
+          });
+          if (onReset) {
+            onReset();
+          }
+        }
+      } catch (err) {
+        toaster.toast({ title: "gAIben Reset Failed", body: String(err) });
+      } finally {
+        setResetting(false);
+      }
+    },
+    [confirmReset]
+  );
+
+  const cancelResetConfirm = useCallback(() => {
+    setConfirmReset(false);
+  }, []);
+
   return {
     hwInfo,
     llmStatus,
@@ -178,6 +213,8 @@ export function useModelSetup() {
     updating,
     confirmUpdate,
     updateResult,
+    confirmReset,
+    resetting,
     refreshAll,
     handleModeChange,
     handleModelChange,
@@ -187,5 +224,7 @@ export function useModelSetup() {
     handleCancelDownload,
     handleBetaUpdate,
     cancelBetaUpdateConfirm,
+    handleResetAllSettings,
+    cancelResetConfirm,
   };
 }

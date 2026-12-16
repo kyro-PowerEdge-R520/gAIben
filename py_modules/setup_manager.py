@@ -14,6 +14,8 @@ import hashlib
 import json
 import os
 import shutil
+import ssl
+import subprocess
 import tarfile
 import threading
 import time
@@ -24,6 +26,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import build_ssl_context, clean_subprocess_env
 
 
 @dataclass(frozen=True)
@@ -416,27 +419,53 @@ class SetupManager:
             headers={"User-Agent": "gAIben-Decky-Plugin/0.1.0"},
         )
         hasher = hashlib.sha256()
+        ssl_ctx = build_ssl_context()
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                total = int(resp.headers.get("Content-Length") or 0)
-                with self._lock:
-                    self._progress["total_bytes"] = total
+            try:
+                with urllib.request.urlopen(req, timeout=30, context=ssl_ctx) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    with self._lock:
+                        self._progress["total_bytes"] = total
 
-                downloaded = 0
-                with open(tmp_path, "wb") as out:
-                    while True:
-                        if self._cancel_event.is_set():
-                            raise RuntimeError("Download cancelled by user.")
-                        chunk = resp.read(256 * 1024)
-                        if not chunk:
-                            break
-                        out.write(chunk)
-                        hasher.update(chunk)
-                        downloaded += len(chunk)
-                        with self._lock:
-                            self._progress["bytes_downloaded"] = downloaded
-                            if total > 0:
-                                self._progress["percent"] = round((downloaded / total) * 100.0, 1)
+                    downloaded = 0
+                    with open(tmp_path, "wb") as out:
+                        while True:
+                            if self._cancel_event.is_set():
+                                raise RuntimeError("Download cancelled by user.")
+                            chunk = resp.read(256 * 1024)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            hasher.update(chunk)
+                            downloaded += len(chunk)
+                            with self._lock:
+                                self._progress["bytes_downloaded"] = downloaded
+                                if total > 0:
+                                    self._progress["percent"] = round((downloaded / total) * 100.0, 1)
+                digest = hasher.hexdigest()
+            except (urllib.error.URLError, ssl.SSLError) as ssl_exc:
+                err_str = str(ssl_exc)
+                curl_bin = shutil.which("curl")
+                if "CERTIFICATE_VERIFY_FAILED" not in err_str or not curl_bin:
+                    raise
+                # Fallback to host curl with sanitized environment if PyInstaller's OpenSSL lacks CA store
+                res = subprocess.run(
+                    [curl_bin, "-fsSL", "-o", tmp_path, item.url],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                    check=False,
+                    shell=False,
+                    env=clean_subprocess_env(),
+                )
+                if res.returncode != 0 or not os.path.isfile(tmp_path):
+                    raise RuntimeError(f"curl download failed: {res.stderr.strip() or err_str}")
+                size_now = os.path.getsize(tmp_path)
+                with self._lock:
+                    self._progress["bytes_downloaded"] = size_now
+                    self._progress["total_bytes"] = size_now
+                    self._progress["percent"] = 100.0
+                digest = compute_sha256(tmp_path)
         except Exception:
             if os.path.exists(tmp_path):
                 try:
@@ -447,7 +476,6 @@ class SetupManager:
                 self._progress["failed_item"] = item.id
             raise
 
-        digest = hasher.hexdigest()
         if item.sha256 and digest.lower() != item.sha256.lower():
             os.remove(tmp_path)
             with self._lock:

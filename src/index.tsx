@@ -1,4 +1,4 @@
-import { FC, useState } from "react";
+import { FC, useEffect, useState } from "react";
 import {
   DialogButton,
   Focusable,
@@ -9,6 +9,8 @@ import {
 import { definePlugin } from "@decky/api";
 import { FaRobot } from "react-icons/fa";
 import tokensCss from "./styles/tokens.css";
+import { getSetupCompleted } from "./api";
+import { SetupWizard } from "./components/SetupWizard";
 import { StatusAndVoice } from "./components/StatusAndVoice";
 import { SuggestionsPanel } from "./components/SuggestionsPanel";
 import { ModelSetupView } from "./components/ModelSetupView";
@@ -35,6 +37,25 @@ const BOTTOM_ROW_TABS: TabDef[] = [
 
 const Content: FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>("voice");
+  const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    getSetupCompleted()
+      .then((res) => setSetupCompleted(Boolean(res.setup_completed)))
+      .catch((err) => {
+        console.error("Failed to read setup_completed:", err);
+        setSetupCompleted(true);
+      });
+  }, []);
+
+  if (setupCompleted === false) {
+    return (
+      <div>
+        <style>{tokensCss}</style>
+        <SetupWizard onComplete={() => setSetupCompleted(true)} />
+      </div>
+    );
+  }
 
   const renderTabRow = (tabs: TabDef[]) => (
     <Focusable
@@ -94,7 +115,9 @@ const Content: FC = () => {
       {activeTab === "voice" && <StatusAndVoice />}
       {activeTab === "suggestions" && <SuggestionsPanel />}
       {activeTab === "permissions" && <PermissionsChecklist />}
-      {activeTab === "setup" && <ModelSetupView />}
+      {activeTab === "setup" && (
+        <ModelSetupView onResetToWizard={() => setSetupCompleted(false)} />
+      )}
       {activeTab === "audit" && <AuditLogView />}
     </div>
   );

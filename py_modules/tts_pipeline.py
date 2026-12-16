@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, Generator, Optional, Tuple
 
 from py_modules.audit import AuditLogger
+from py_modules.env_utils import clean_subprocess_env
 from py_modules.permissions import PermissionManager, require_permission
 from py_modules.setup_manager import SetupManager
 
@@ -36,6 +37,7 @@ def _get_wpctl_volume() -> Optional[float]:
             timeout=2,
             check=False,
             shell=False,
+            env=clean_subprocess_env(),
         )
         if res.returncode != 0:
             return None
@@ -67,7 +69,7 @@ def duck_audio_if_permitted(
     duck_cmd = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{ducked:.2f}"]
     restore_cmd = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{original:.2f}"]
     try:
-        subprocess.run(duck_cmd, capture_output=True, timeout=2, check=False, shell=False)
+        subprocess.run(duck_cmd, capture_output=True, timeout=2, check=False, shell=False, env=clean_subprocess_env())
         audit_logger.log_event(
             category="tts",
             action="audio_ducked",
@@ -78,7 +80,7 @@ def duck_audio_if_permitted(
         )
         yield
     finally:
-        subprocess.run(restore_cmd, capture_output=True, timeout=2, check=False, shell=False)
+        subprocess.run(restore_cmd, capture_output=True, timeout=2, check=False, shell=False, env=clean_subprocess_env())
 
 
 class TTSPipeline:
@@ -164,6 +166,7 @@ class TTSPipeline:
                     timeout=20,
                     check=False,
                     shell=False,
+                    env=clean_subprocess_env(),
                 )
                 if synth.returncode != 0:
                     self._audit.log_event(
@@ -184,6 +187,7 @@ class TTSPipeline:
                         timeout=30,
                         check=False,
                         shell=False,
+                        env=clean_subprocess_env(),
                     )
 
                 ok = play.returncode == 0
