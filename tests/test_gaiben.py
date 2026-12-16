@@ -30,6 +30,7 @@ from py_modules.permissions import (
     PermissionManager,
     require_permission,
 )
+from py_modules.setup_manager import CATALOG_BY_ID, select_release_asset_url
 from py_modules.voice_pipeline import DEFAULT_WAKE_WORD_CONFIG, match_wake_word
 
 
@@ -298,6 +299,36 @@ class TestEnvUtilsAndReset(unittest.TestCase):
             latest = audit.get_events(limit=1)[0]
             self.assertNotIn(fake_key, latest["details"]["error"])
             self.assertIn("[REDACTED_API_KEY]", latest["details"]["error"])
+
+    def test_release_asset_matcher_for_ollama_and_piper(self) -> None:
+        ollama_pattern = CATALOG_BY_ID["ollama-runtime"].asset_pattern
+        ollama_assets = [
+            {"name": "ollama-linux-amd64-mlx.tar.zst", "browser_download_url": "https://example.com/mlx.tar.zst"},
+            {"name": "ollama-linux-amd64-rocm.tar.zst", "browser_download_url": "https://example.com/rocm.tar.zst"},
+            {"name": "ollama-linux-amd64.tar.zst", "browser_download_url": "https://example.com/ollama-linux-amd64.tar.zst"},
+        ]
+        self.assertEqual(
+            select_release_asset_url(ollama_assets, ollama_pattern),
+            "https://example.com/ollama-linux-amd64.tar.zst",
+        )
+        # Also supports .tgz
+        self.assertEqual(
+            select_release_asset_url(
+                [{"name": "ollama-linux-amd64.tgz", "browser_download_url": "https://example.com/ollama.tgz"}],
+                ollama_pattern,
+            ),
+            "https://example.com/ollama.tgz",
+        )
+
+        piper_pattern = CATALOG_BY_ID["bin-piper"].asset_pattern
+        piper_assets = [
+            {"name": "piper_linux_aarch64.tar.gz", "browser_download_url": "https://example.com/arm64.tar.gz"},
+            {"name": "piper_linux_x86_64.tar.gz", "browser_download_url": "https://example.com/piper_linux_x86_64.tar.gz"},
+        ]
+        self.assertEqual(
+            select_release_asset_url(piper_assets, piper_pattern),
+            "https://example.com/piper_linux_x86_64.tar.gz",
+        )
 
 
 if __name__ == "__main__":

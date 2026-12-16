@@ -59,13 +59,15 @@ class DownloadableArtifact:
 
 
 ARTIFACT_CATALOG: List[DownloadableArtifact] = [
-    # Ollama user-space Linux runtime (skipped automatically if system ollama is in PATH)
+    # Ollama user-space Linux runtime (resolved dynamically via GitHub Releases API;
+    # skipped automatically if system ollama is already in PATH)
     DownloadableArtifact(
         id="ollama-runtime",
         name="Ollama Linux Runtime (user-space)",
         category="ollama_runtime",
         tier="all",
-        url=OLLAMA_LINUX_BUNDLE_URL,
+        github_repo="ollama/ollama",
+        asset_pattern=r"^ollama-linux-amd64\.(tar\.zst|tgz|tar\.gz)$",
         relative_path="bin/ollama",
         size_mb=170,
     ),
@@ -76,7 +78,7 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
         category="github_binary",
         tier="all",
         github_repo="rhasspy/piper",
-        asset_pattern=r"piper_linux_x86_64\.tar\.gz$",
+        asset_pattern=r"^piper_linux_x86_64\.tar\.gz$",
         relative_path="bin/piper/piper",
         size_mb=24,
     ),
@@ -158,6 +160,17 @@ ARTIFACT_CATALOG: List[DownloadableArtifact] = [
 ]
 
 CATALOG_BY_ID: Dict[str, DownloadableArtifact] = {a.id: a for a in ARTIFACT_CATALOG}
+
+
+def select_release_asset_url(assets: List[Dict[str, Any]], pattern: str) -> Optional[str]:
+    """Match a GitHub release asset's `browser_download_url` by filename regex."""
+    rx = re.compile(pattern, re.IGNORECASE)
+    for asset in assets or []:
+        name = str(asset.get("name") or "")
+        dl_url = str(asset.get("browser_download_url") or "")
+        if dl_url and rx.search(name):
+            return dl_url
+    return None
 
 
 def compute_sha256(file_path: str) -> str:
@@ -401,11 +414,11 @@ class SetupManager:
         except OSError:
             pass
 
-    def _fetch_json(self, url: str) -> Dict[str, Any]:
+    def _fetch_json(self, url: str, component_id: str = "github_api") -> Dict[str, Any]:
         req = urllib.request.Request(
             url,
             headers={
-                "User-Agent": "gAIben-Decky-Plugin/0.1.0",
+                "User-Agent": "gAIben",
                 "Accept": "application/vnd.github+json",
             },
         )
@@ -413,12 +426,14 @@ class SetupManager:
         try:
             with urllib.request.urlopen(req, timeout=20, context=ssl_ctx) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Download error ({component_id}): HTTP {exc.code} for {url}") from exc
         except (urllib.error.URLError, ssl.SSLError) as exc:
             curl_bin = shutil.which("curl")
             if "CERTIFICATE_VERIFY_FAILED" not in str(exc) or not curl_bin:
-                raise
+                raise RuntimeError(f"Download error ({component_id}): {exc} for {url}") from exc
             res = subprocess.run(
-                [curl_bin, "-fsSL", "-H", "Accept: application/vnd.github+json", url],
+                [curl_bin, "-fsSL", "-H", "User-Agent: gAIben", "-H", "Accept: application/vnd.github+json", url],
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -427,20 +442,16 @@ class SetupManager:
                 env=clean_subprocess_env(),
             )
             if res.returncode != 0:
-                raise RuntimeError(f"GitHub API query failed: {res.stderr.strip()}")
+                raise RuntimeError(
+                    f"Download error ({component_id}): curl failed for {url}: {res.stderr.strip()}"
+                )
             return json.loads(res.stdout)
 
-    def _resolve_github_asset_url(self, repo: str, pattern: str) -> Optional[str]:
+    def _resolve_github_asset_url(self, repo: str, pattern: str, component_id: str) -> Optional[str]:
         """Resolve latest release asset URL dynamically via GitHub Releases API."""
         api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-        release = self._fetch_json(api_url)
-        rx = re.compile(pattern, re.IGNORECASE)
-        for asset in release.get("assets") or []:
-            name = str(asset.get("name") or "")
-            dl_url = str(asset.get("browser_download_url") or "")
-            if dl_url and rx.search(name):
-                return dl_url
-        return None
+        release = self._fetch_json(api_url, component_id=component_id)
+        return select_release_asset_url(release.get("assets") or [], pattern)
 
     def _download_worker(self, items: List[DownloadableArtifact]) -> None:
         try:
@@ -484,7 +495,12 @@ class SetupManager:
                 details={"source": source, "path": existing},
             )
             return
-        self._download_url_to_path(item, item.url, extract_root=self._runtime_dir)
+        url = self._resolve_github_asset_url(item.github_repo, item.asset_pattern, component_id=item.id)
+        if not url:
+            raise RuntimeError(
+                f"Download error ({item.id}): No Linux amd64 archive found in {item.github_repo} releases."
+            )
+        self._download_url_to_path(item, url, extract_root=self._runtime_dir)
 
     def _pull_ollama_model(self, item: DownloadableArtifact) -> None:
         ollama_bin, _ = detect_ollama_binary(self._runtime_dir)
@@ -552,7 +568,7 @@ class SetupManager:
     def _download_github_binary(self, item: DownloadableArtifact) -> None:
         if self.find_binary(os.path.basename(item.relative_path)):
             return
-        url = self._resolve_github_asset_url(item.github_repo, item.asset_pattern)
+        url = self._resolve_github_asset_url(item.github_repo, item.asset_pattern, component_id=item.id)
         if not url:
             if item.optional_binary:
                 self._audit.log_event(
@@ -562,7 +578,9 @@ class SetupManager:
                     details={"reason": f"No Linux x86_64 release asset found in {item.github_repo}"},
                 )
                 return
-            raise RuntimeError(f"Could not find Linux x86_64 release asset for {item.github_repo}.")
+            raise RuntimeError(
+                f"Download error ({item.id}): No Linux x86_64 release asset found in {item.github_repo}."
+            )
         self._download_url_to_path(item, url)
 
     def _download_url_to_path(
@@ -583,7 +601,7 @@ class SetupManager:
 
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "gAIben-Decky-Plugin/0.1.0"},
+            headers={"User-Agent": "gAIben"},
         )
         hasher = hashlib.sha256()
         ssl_ctx = build_ssl_context()
@@ -610,13 +628,19 @@ class SetupManager:
                                 if total > 0:
                                     self._progress["percent"] = round((downloaded / total) * 100.0, 1)
                 digest = hasher.hexdigest()
+            except urllib.error.HTTPError as http_exc:
+                raise RuntimeError(
+                    f"Download error ({item.id}): HTTP {http_exc.code} for {url}"
+                ) from http_exc
             except (urllib.error.URLError, ssl.SSLError) as ssl_exc:
                 err_str = str(ssl_exc)
                 curl_bin = shutil.which("curl")
                 if "CERTIFICATE_VERIFY_FAILED" not in err_str or not curl_bin:
-                    raise
+                    raise RuntimeError(
+                        f"Download error ({item.id}): {err_str} for {url}"
+                    ) from ssl_exc
                 res = subprocess.run(
-                    [curl_bin, "-fsSL", "-o", tmp_path, url],
+                    [curl_bin, "-fsSL", "-H", "User-Agent: gAIben", "-o", tmp_path, url],
                     capture_output=True,
                     text=True,
                     timeout=300,
@@ -625,7 +649,9 @@ class SetupManager:
                     env=clean_subprocess_env(),
                 )
                 if res.returncode != 0 or not os.path.isfile(tmp_path):
-                    raise RuntimeError(f"curl download failed: {res.stderr.strip() or err_str}")
+                    raise RuntimeError(
+                        f"Download error ({item.id}): curl failed for {url}: {res.stderr.strip() or err_str}"
+                    )
                 size_now = os.path.getsize(tmp_path)
                 with self._lock:
                     self._progress["bytes_downloaded"] = size_now
@@ -650,7 +676,46 @@ class SetupManager:
                 f"SHA256 mismatch for {item.id}: expected {item.sha256}, got {digest}"
             )
 
-        if url.endswith(".tar.gz") or url.endswith(".tgz"):
+        if url.endswith(".tar.zst"):
+            extract_dir = extract_root or os.path.dirname(os.path.dirname(dest_path))
+            os.makedirs(extract_dir, exist_ok=True)
+            tar_bin = shutil.which("tar")
+            if not tar_bin:
+                raise RuntimeError(f"Download error ({item.id}): 'tar' binary not found to extract {url}")
+            res = subprocess.run(
+                [tar_bin, "--zstd", "-xf", tmp_path, "-C", extract_dir],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+                shell=False,
+                env=clean_subprocess_env(),
+            )
+            if res.returncode != 0:
+                zstd_bin = shutil.which("zstd")
+                if not zstd_bin:
+                    raise RuntimeError(
+                        f"Download error ({item.id}): Failed to extract .tar.zst ({res.stderr.strip()})"
+                    )
+                tar_tmp = f"{tmp_path}.tar"
+                dres = subprocess.run(
+                    [zstd_bin, "-d", "-f", tmp_path, "-o", tar_tmp],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                    shell=False,
+                    env=clean_subprocess_env(),
+                )
+                if dres.returncode != 0:
+                    raise RuntimeError(
+                        f"Download error ({item.id}): zstd decompress failed: {dres.stderr.strip()}"
+                    )
+                with tarfile.open(tar_tmp, "r:") as tf:
+                    tf.extractall(extract_dir)
+                os.remove(tar_tmp)
+            os.remove(tmp_path)
+        elif url.endswith(".tar.gz") or url.endswith(".tgz"):
             extract_dir = extract_root or os.path.dirname(os.path.dirname(dest_path))
             os.makedirs(extract_dir, exist_ok=True)
             with tarfile.open(tmp_path, "r:gz") as tf:
