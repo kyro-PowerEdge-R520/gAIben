@@ -30,10 +30,18 @@ find "$STAGE_DIR" -name "*.gguf" -delete
 find "$STAGE_DIR" -name "*.onnx" -delete
 
 echo "[gAIben] Creating release archive: $ZIP_PATH"
-(
-  cd "$OUT_DIR/stage"
-  zip -rq "$ZIP_PATH" gAIben
-)
+python3 - "$OUT_DIR/stage" "$ZIP_PATH" <<'EOF'
+import os, sys, zipfile
+
+stage_root, zip_path = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for root, dirs, files in os.walk(stage_root):
+        dirs.sort()
+        for fname in sorted(files):
+            full = os.path.join(root, fname)
+            rel = os.path.relpath(full, stage_root)
+            zf.write(full, rel)
+EOF
 
 rm -rf "$OUT_DIR/stage"
 echo "[gAIben] Done! Release ZIP ready at: $ZIP_PATH"
