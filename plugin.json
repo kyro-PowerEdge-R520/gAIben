@@ -1,0 +1,11 @@
+{
+  "name": "gAIben",
+  "author": "gAIben Contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["ai", "assistant", "voice", "gamescope", "local", "privacy"],
+    "description": "Privacy-first, 100% local Gamescope AI assistant with hardware auto-detection, deny-by-default permissions, wake words, and local GabeN-style Piper TTS.",
+    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+  }
+}

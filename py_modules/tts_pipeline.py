@@ -1,0 +1,224 @@
+"""Local Piper TTS speech synthesis pipeline for gAIben.
+
+Strictly local: uses the `piper` binary + local `.onnx`/`.onnx.json` voice
+models and plays audio via `pw-play`. Automatically uses a custom GabeN voice
+model in `DECKY_PLUGIN_RUNTIME_DIR/voices/gaben/` when present, falling back to
+the local male voice in `voices/default/`.
+
+Gated by `@require_permission("tts_output")`. Optionally ducks game audio via
+`wpctl` while speaking if `audio_control` is enabled.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+from contextlib import contextmanager
+from typing import Any, Dict, Generator, Optional, Tuple
+
+from py_modules.audit import AuditLogger
+from py_modules.permissions import PermissionManager, require_permission
+from py_modules.setup_manager import SetupManager
+
+
+def _get_wpctl_volume() -> Optional[float]:
+    if not shutil.which("wpctl"):
+        return None
+    try:
+        res = subprocess.run(
+            ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+            shell=False,
+        )
+        if res.returncode != 0:
+            return None
+        match = re.search(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)", res.stdout)
+        if match:
+            return float(match.group(1))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return None
+
+
+@contextmanager
+def duck_audio_if_permitted(
+    permissions: PermissionManager,
+    audit_logger: AuditLogger,
+    duck_factor: float = 0.35,
+) -> Generator[None, None, None]:
+    """Temporarily lower PipeWire sink volume if `audio_control` is enabled."""
+    if not permissions.is_enabled("audio_control") or not shutil.which("wpctl"):
+        yield
+        return
+
+    original = _get_wpctl_volume()
+    if original is None:
+        yield
+        return
+
+    ducked = max(0.05, round(original * duck_factor, 2))
+    duck_cmd = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{ducked:.2f}"]
+    restore_cmd = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{original:.2f}"]
+    try:
+        subprocess.run(duck_cmd, capture_output=True, timeout=2, check=False, shell=False)
+        audit_logger.log_event(
+            category="tts",
+            action="audio_ducked",
+            status="ok",
+            permission="audio_control",
+            command=duck_cmd,
+            details={"original": original, "ducked": ducked},
+        )
+        yield
+    finally:
+        subprocess.run(restore_cmd, capture_output=True, timeout=2, check=False, shell=False)
+
+
+class TTSPipeline:
+    """Local Piper TTS engine with custom GabeN voice auto-detection."""
+
+    def __init__(
+        self,
+        permissions: PermissionManager,
+        setup_manager: SetupManager,
+        audit_logger: AuditLogger,
+    ) -> None:
+        self.permissions = permissions
+        self._setup = setup_manager
+        self._audit = audit_logger
+        self._speak_lock = threading.Lock()
+
+    def resolve_voice(self) -> Tuple[Optional[str], Optional[str], str]:
+        """Return (onnx_path, config_path, voice_label)."""
+        gaben = self._setup.detect_custom_gaben_voice()
+        if gaben["detected"]:
+            return (gaben["onnx_path"], gaben["config_path"], "custom_gaben")
+        fallback = self._setup.detect_fallback_voice()
+        if fallback["detected"]:
+            return (fallback["onnx_path"], fallback["config_path"], "local_fallback")
+        return (None, None, "none")
+
+    def get_status(self) -> Dict[str, Any]:
+        piper_bin = self._setup.find_binary("piper")
+        onnx_path, _, voice_label = self.resolve_voice()
+        return {
+            "piper_installed": bool(piper_bin),
+            "pw_play_available": bool(shutil.which("pw-play")),
+            "active_voice": voice_label,
+            "voice_model_ready": bool(onnx_path),
+            "gaben_voice": self._setup.detect_custom_gaben_voice(),
+            "tts_permitted": self.permissions.is_enabled("tts_output"),
+        }
+
+    @require_permission("tts_output")
+    def speak(self, text: str) -> Dict[str, Any]:
+        """Synthesize text locally with Piper and play via PipeWire (`pw-play`)."""
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return {"ok": False, "error": "Empty text cannot be spoken."}
+
+        piper_bin = self._setup.find_binary("piper")
+        if not piper_bin:
+            return {"ok": False, "error": "Piper binary not found. Download it in Model Setup."}
+
+        onnx_path, config_path, voice_label = self.resolve_voice()
+        if not onnx_path or not config_path:
+            return {
+                "ok": False,
+                "error": (
+                    "No local Piper voice model found. Download the fallback voice in Model Setup "
+                    f"or drop a custom GabeN .onnx + .onnx.json into {self._setup.gaben_voice_dir}"
+                ),
+            }
+
+        pw_play = shutil.which("pw-play")
+        if not pw_play:
+            return {"ok": False, "error": "pw-play (PipeWire) not found on system."}
+
+        with self._speak_lock:
+            fd, wav_path = tempfile.mkstemp(prefix="gaiben_tts_", suffix=".wav")
+            os.close(fd)
+            piper_cmd = [
+                piper_bin,
+                "--model",
+                onnx_path,
+                "--config",
+                config_path,
+                "--output_file",
+                wav_path,
+            ]
+            play_cmd = [pw_play, wav_path]
+            try:
+                synth = subprocess.run(
+                    piper_cmd,
+                    input=clean_text,
+                    text=True,
+                    capture_output=True,
+                    timeout=20,
+                    check=False,
+                    shell=False,
+                )
+                if synth.returncode != 0:
+                    self._audit.log_event(
+                        category="tts",
+                        action="piper_synthesize",
+                        status="error",
+                        permission="tts_output",
+                        command=piper_cmd,
+                        details={"voice": voice_label, "stderr": synth.stderr.strip()[:200]},
+                    )
+                    return {"ok": False, "error": f"Piper synthesis failed: {synth.stderr.strip()}"}
+
+                with duck_audio_if_permitted(self.permissions, self._audit):
+                    play = subprocess.run(
+                        play_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                        check=False,
+                        shell=False,
+                    )
+
+                ok = play.returncode == 0
+                self._audit.log_event(
+                    category="tts",
+                    action="tts_spoke",
+                    status="ok" if ok else "error",
+                    permission="tts_output",
+                    command=play_cmd,
+                    details={
+                        "voice": voice_label,
+                        "utterance_preview": clean_text[:140],
+                        "stderr": play.stderr.strip()[:200] if not ok else "",
+                    },
+                )
+                return {
+                    "ok": ok,
+                    "voice": voice_label,
+                    "error": play.stderr.strip() if not ok else None,
+                }
+            except (OSError, subprocess.SubprocessError) as exc:
+                self._audit.log_event(
+                    category="tts",
+                    action="tts_spoke",
+                    status="error",
+                    permission="tts_output",
+                    details={"error": str(exc)},
+                )
+                return {"ok": False, "error": str(exc)}
+            finally:
+                try:
+                    os.remove(wav_path)
+                except OSError:
+                    pass
+
+    def test_voice(self) -> Dict[str, Any]:
+        sample = "Hello. Hopefully it was worth the wait. Local voice synthesis is online."
+        return self.speak(sample)

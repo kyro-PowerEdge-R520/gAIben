@@ -1,0 +1,211 @@
+"""Unit tests for gAIben core backend modules (hardware_detect, permissions, audit, actions, voice, llm)."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+
+from py_modules.actions import ActionRouter
+from py_modules.audit import AuditLogger, redact_text
+from py_modules.hardware_detect import (
+    HardwareInfo,
+    MODE_PROFILES,
+    detect_hardware,
+    identify_device,
+    recommend_mode,
+    resolve_mode_profile,
+)
+from py_modules.llm_manager import LLAMA_HOST, LLAMA_PORT, LLMManager
+from py_modules.permissions import (
+    DEFAULT_PERMISSIONS,
+    PermissionDeniedError,
+    PermissionManager,
+    require_permission,
+)
+from py_modules.voice_pipeline import DEFAULT_WAKE_WORD_CONFIG, match_wake_word
+
+
+class TestHardwareDetect(unittest.TestCase):
+    def test_handheld_identification(self) -> None:
+        self.assertEqual(identify_device("Jupiter", "Valve"), ("Steam Deck (LCD)", "steam_deck", True))
+        self.assertEqual(identify_device("Galileo", "Valve"), ("Steam Deck (OLED)", "steam_deck", True))
+        self.assertEqual(identify_device("83E1", "LENOVO"), ("Lenovo Legion Go", "legion_go", True))
+        self.assertEqual(identify_device("83L3", "LENOVO"), ("Lenovo Legion Go S", "legion_go", True))
+        self.assertEqual(identify_device("83N0", "LENOVO"), ("Lenovo Legion Go 2", "legion_go", True))
+        self.assertEqual(identify_device("ROG Ally RC71L", "ASUSTeK"), ("ASUS ROG Ally", "rog_ally", True))
+        self.assertEqual(identify_device("RC72LA", "ASUSTeK"), ("ASUS ROG Ally X", "rog_ally", True))
+        self.assertEqual(identify_device("ROG Xbox Ally", "ASUSTeK"), ("ASUS ROG Xbox Ally", "rog_ally", True))
+
+        name, family, is_hh = identify_device("MS-7D75", "Micro-Star International")
+        self.assertFalse(is_hh)
+        self.assertEqual(family, "desktop")
+        self.assertIn("MS-7D75", name)
+
+    def test_mode_recommendation_all_tiers(self) -> None:
+        self.assertEqual(recommend_mode(True, 16.0, 1.0, False), "feather")
+        self.assertEqual(recommend_mode(True, 24.0, 4.0, False), "portable")
+        self.assertEqual(recommend_mode(True, 32.0, 4.0, False), "portable")
+        self.assertEqual(recommend_mode(False, 32.0, 12.0, True), "balanced")
+        self.assertEqual(recommend_mode(False, 64.0, 24.0, True), "overdrive")
+
+    def test_detect_hardware_from_mock_sysfs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prod = os.path.join(tmp, "product_name")
+            vend = os.path.join(tmp, "sys_vendor")
+            mem = os.path.join(tmp, "meminfo")
+            with open(prod, "w", encoding="utf-8") as f:
+                f.write("Galileo\n")
+            with open(vend, "w", encoding="utf-8") as f:
+                f.write("Valve\n")
+            with open(mem, "w", encoding="utf-8") as f:
+                f.write("MemTotal:       16384000 kB\n")
+
+            hw = detect_hardware(
+                dmi_product_path=prod,
+                dmi_vendor_path=vend,
+                meminfo_path=mem,
+                drm_glob=os.path.join(tmp, "none*"),
+                allow_nvidia_smi=False,
+            )
+            self.assertEqual(hw.device_name, "Steam Deck (OLED)")
+            self.assertTrue(hw.is_handheld)
+            self.assertAlmostEqual(hw.ram_gb, 15.6, places=1)
+            self.assertEqual(hw.recommended_mode, "feather")
+
+            self.assertEqual(resolve_mode_profile("auto", hw).id, "feather")
+            self.assertEqual(resolve_mode_profile("overdrive", hw).id, "overdrive")
+
+
+class TestPermissionsAndAudit(unittest.TestCase):
+    def test_deny_by_default_and_wake_word_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            pm = PermissionManager(tmp, audit_logger=audit)
+
+            perms = pm.get_all()
+            for key, expected in DEFAULT_PERMISSIONS.items():
+                self.assertEqual(perms[key], expected)
+                if key != "require_confirmation":
+                    self.assertFalse(perms[key])
+
+            # Enabling wake_word_listening without mic_access must be denied
+            with self.assertRaises(PermissionDeniedError):
+                pm.set_permission("wake_word_listening", True)
+
+            pm.set_permission("mic_access", True)
+            pm.set_permission("wake_word_listening", True)
+            self.assertTrue(pm.is_enabled("wake_word_listening"))
+
+            # Disabling mic_access must automatically disable wake_word_listening
+            pm.set_permission("mic_access", False)
+            self.assertFalse(pm.is_enabled("wake_word_listening"))
+
+            # Reload from disk preserves settings
+            pm2 = PermissionManager(tmp, audit_logger=audit)
+            self.assertFalse(pm2.is_enabled("mic_access"))
+            self.assertTrue(pm2.is_enabled("require_confirmation"))
+
+    def test_require_permission_decorator(self) -> None:
+        class DummyService:
+            def __init__(self, pm: PermissionManager) -> None:
+                self.permissions = pm
+
+            @require_permission("gamescope_control")
+            def change_fps(self, fps: int) -> int:
+                return fps
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            pm = PermissionManager(tmp, audit_logger=audit)
+            svc = DummyService(pm)
+
+            with self.assertRaises(PermissionDeniedError):
+                svc.change_fps(40)
+
+            pm.set_permission("gamescope_control", True)
+            self.assertEqual(svc.change_fps(40), 40)
+
+            events = audit.get_events(category="permission")
+            statuses = [e["status"] for e in events]
+            self.assertIn("denied", statuses)
+            self.assertIn("allowed", statuses)
+
+    def test_audit_ring_buffer_redaction_and_clear(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp, max_events=5)
+            self.assertEqual(redact_text("/home/deck/secret.txt"), "~/secret.txt")
+            self.assertEqual(redact_text("/Users/kyro/file.txt"), "~/file.txt")
+            self.assertIn("[REDACTED]", redact_text("Authorization: Bearer abc123xyz"))
+
+            for i in range(8):
+                audit.log_event(
+                    category="action",
+                    action=f"op_{i}",
+                    status="ok",
+                    details={"path": "/home/deck/homebrew/test"},
+                )
+
+            events = audit.get_events()
+            self.assertEqual(len(events), 5)
+            self.assertEqual(events[0]["action"], "op_7")
+            self.assertEqual(events[0]["details"]["path"], "~/homebrew/test")
+
+            audit.clear()
+            self.assertEqual(len(audit.get_events()), 0)
+
+
+class TestActionsVoiceAndLLM(unittest.TestCase):
+    def test_confirmation_queue_and_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            pm = PermissionManager(tmp, audit_logger=audit)
+            router = ActionRouter(pm, audit_logger=audit)
+
+            # With require_confirmation=True (default), actions are queued
+            res = router.propose_action("set_gamescope_fps", {"fps": 40})
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["queued"])
+            self.assertEqual(len(router.get_pending_actions()), 1)
+
+            # Approving while gamescope_control=False must be denied by backend
+            action_id = res["pending_action"]["id"]
+            exec_res = router.approve_action(action_id)
+            self.assertFalse(exec_res["ok"])
+            self.assertTrue(exec_res.get("denied"))
+
+            # Bounds validation when permission is enabled
+            pm.set_permission("gamescope_control", True)
+            pm.set_permission("require_confirmation", False)
+            bad = router.execute_tool("set_gamescope_fps", {"fps": 999})
+            self.assertFalse(bad["ok"])
+            self.assertIn("out of valid bounds", bad["error"])
+
+    def test_wake_word_fuzzy_matching(self) -> None:
+        enabled = dict(DEFAULT_WAKE_WORD_CONFIG)
+        enabled["Gabe"] = True
+        enabled["Computer"] = True
+        enabled["Steam"] = True
+
+        self.assertEqual(match_wake_word("Hey Gabe N cap fps to 40", enabled), ("Hey, GabeN", "cap fps to 40"))
+        self.assertEqual(match_wake_word("hey, gaben! lower volume", enabled), ("Hey, GabeN", "lower volume"))
+        self.assertEqual(match_wake_word("Hey Steam enable FSR", enabled), ("Hey, Steam", "enable fsr"))
+        self.assertEqual(match_wake_word("Computer what is my battery", enabled), ("Computer", "what is my battery"))
+        self.assertEqual(match_wake_word("random gameplay chatter", enabled), (None, ""))
+
+    def test_llm_command_binds_strictly_loopback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = AuditLogger(tmp)
+            llm = LLMManager(audit_logger=audit)
+            cmd = llm.build_command("/usr/bin/llama-server", "/tmp/model.gguf", MODE_PROFILES["feather"])
+            self.assertIn("--host", cmd)
+            host_idx = cmd.index("--host")
+            self.assertEqual(cmd[host_idx + 1], LLAMA_HOST)
+            self.assertEqual(LLAMA_HOST, "127.0.0.1")
+            self.assertNotIn("0.0.0.0", cmd)
+            port_idx = cmd.index("--port")
+            self.assertEqual(cmd[port_idx + 1], str(LLAMA_PORT))
+
+
+if __name__ == "__main__":
+    unittest.main()
