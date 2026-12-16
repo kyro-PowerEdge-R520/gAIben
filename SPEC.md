@@ -181,4 +181,4 @@ Execute the build in these exact phases. After completing each phase, run linter
 - **Decoupled Frontend Layers:**
   - All state, polling, and `@decky/api` RPC orchestration live in headless hooks under `src/hooks/` (`useGaibenStatus`, `usePermissions`, `useModelSetup`, `useAuditLog`, `useSuggestions`).
   - All visual tokens (colors, borders, radii, blur, spacing) are centralized in `src/styles/tokens.css` so Figma design variables can be dropped in with minimal refactoring.
-- **Beta Testing Workflow:** `scripts/beta_update.sh` + the manual **Update from Git (Beta)** QAM button (`run_beta_update` RPC, never automatic) enable one-step pull/build/install/reload cycles while preserving air-gapped defaults.
+- **Beta Testing Workflow:** `scripts/beta_update.sh` enables one-step terminal pull/build/install/reload cycles during development (while Decky Loader's built-in ZIP/URL installer handles end-user beta installs), and `ModelSetupView.tsx` displays the installed version + short commit hash from `build_info.json`.

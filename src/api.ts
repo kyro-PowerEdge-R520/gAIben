@@ -288,13 +288,6 @@ export interface BuildInfo {
   built_at?: number;
 }
 
-export interface BetaUpdateResult {
-  ok: boolean;
-  commit?: string;
-  output?: string;
-  error?: string;
-}
-
 // Phase 4 RPCs
 export const getVoiceStatus = callable<[], VoiceStatus>("get_voice_status");
 export const setWakeWord = callable<
@@ -310,9 +303,8 @@ export const testGabenVoice = callable<
   { ok: boolean; denied?: boolean; error?: string; voice?: string }
 >("test_gaben_voice");
 
-// Beta Build & Updater RPCs
+// Build Info RPC
 export const getBuildInfo = callable<[], BuildInfo>("get_build_info");
-export const runBetaUpdate = callable<[], BetaUpdateResult>("run_beta_update");
 
 // First-Run Walkthrough & Reset RPCs
 export const getSetupCompleted = callable<[], { setup_completed: boolean }>(

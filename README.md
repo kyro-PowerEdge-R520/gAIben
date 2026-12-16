@@ -99,15 +99,15 @@ pnpm install
 
 This builds `dist/` via `pnpm run build` and writes a clean release archive to `build/gAIben-v0.1.0.zip` containing `plugin.json`, `package.json`, `main.py`, `py_modules/`, `dist/`, and `LICENSE` (excluding `node_modules`, model weights, voice files, and caches).
 
-## One-Command Beta Updates
+## One-Command Beta Updates (Terminal)
 
-To pull the latest commits, rebuild, reinstall into Decky Loader, and restart `plugin_loader` in one step on your Linux PC:
+To pull the latest commits, rebuild, reinstall into Decky Loader, and restart `plugin_loader` in one step from a terminal on your Linux PC:
 
 ```bash
 ./scripts/beta_update.sh
 ```
 
-You can also trigger this manually from **Model Setup → Update from Git (Beta)** in the QAM (with a confirmation step; gAIben never checks for updates automatically in the background).
+For non-dev beta installs, use Decky Loader's built-in **Install Plugin from ZIP** or **Testing Store**. You can verify the active installed version and git commit hash at the bottom of **Model Setup** in the QAM.
 
 ## UI Roadmap (Figma + MCP)
 

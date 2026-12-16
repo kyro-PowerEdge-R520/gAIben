@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toaster } from "@decky/api";
 import {
-  BetaUpdateResult,
   BuildInfo,
   cancelDownload,
   getBuildInfo,
@@ -11,7 +10,6 @@ import {
   HardwareResponse,
   LLMStatus,
   resetAllSettings,
-  runBetaUpdate,
   selectModel,
   setGabenPersona,
   setGeminiApiKey,
@@ -31,9 +29,6 @@ export function useModelSetup() {
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
-  const [updating, setUpdating] = useState<boolean>(false);
-  const [confirmUpdate, setConfirmUpdate] = useState<boolean>(false);
-  const [updateResult, setUpdateResult] = useState<BetaUpdateResult | null>(null);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [resetting, setResetting] = useState<boolean>(false);
   const [testingGemini, setTestingGemini] = useState<boolean>(false);
@@ -226,36 +221,6 @@ export function useModelSetup() {
     refreshAll();
   }, [refreshAll]);
 
-  const handleBetaUpdate = useCallback(async () => {
-    if (!confirmUpdate) {
-      setConfirmUpdate(true);
-      setUpdateResult(null);
-      return;
-    }
-    setConfirmUpdate(false);
-    setUpdating(true);
-    setUpdateResult(null);
-    try {
-      const res = await runBetaUpdate();
-      setUpdateResult(res);
-      toaster.toast({
-        title: res.ok ? "gAIben Beta Updated" : "gAIben Beta Update Failed",
-        body: res.ok
-          ? `Updated to commit ${res.commit || "latest"}.`
-          : res.error || "Update failed. Check terminal output.",
-      });
-      refreshAll();
-    } catch (err) {
-      setUpdateResult({ ok: false, error: String(err) });
-    } finally {
-      setUpdating(false);
-    }
-  }, [confirmUpdate, refreshAll]);
-
-  const cancelBetaUpdateConfirm = useCallback(() => {
-    setConfirmUpdate(false);
-  }, []);
-
   const handleResetAllSettings = useCallback(
     async (onReset?: () => void) => {
       if (!confirmReset) {
@@ -294,9 +259,6 @@ export function useModelSetup() {
     setupStatus,
     buildInfo,
     busy,
-    updating,
-    confirmUpdate,
-    updateResult,
     confirmReset,
     resetting,
     testingGemini,
@@ -313,8 +275,6 @@ export function useModelSetup() {
     handleDownloadRecommended,
     handleDownloadVoiceOnly,
     handleCancelDownload,
-    handleBetaUpdate,
-    cancelBetaUpdateConfirm,
     handleResetAllSettings,
     cancelResetConfirm,
   };

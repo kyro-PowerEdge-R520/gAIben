@@ -40,9 +40,6 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
     setupStatus,
     buildInfo,
     busy,
-    updating,
-    confirmUpdate,
-    updateResult,
     confirmReset,
     resetting,
     testingGemini,
@@ -58,8 +55,6 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
     handleDownloadRecommended,
     handleDownloadVoiceOnly,
     handleCancelDownload,
-    handleBetaUpdate,
-    cancelBetaUpdateConfirm,
     handleResetAllSettings,
     cancelResetConfirm,
   } = useModelSetup();
@@ -364,54 +359,7 @@ export const ModelSetupView: FC<ModelSetupViewProps> = ({ onResetToWizard }) => 
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Beta Updates & Build Info">
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={updating}
-            description={
-              confirmUpdate
-                ? "Click again to confirm pulling latest commits from Git, rebuilding, and restarting Decky."
-                : "Manual only — gAIben never checks for updates in the background."
-            }
-            onClick={handleBetaUpdate}
-          >
-            {updating
-              ? "Updating from Git..."
-              : confirmUpdate
-              ? "Confirm Update from Git (Beta)"
-              : "Update from Git (Beta)"}
-          </ButtonItem>
-        </PanelSectionRow>
-
-        {confirmUpdate && !updating && (
-          <PanelSectionRow>
-            <ButtonItem layout="below" onClick={cancelBetaUpdateConfirm}>
-              Cancel Update
-            </ButtonItem>
-          </PanelSectionRow>
-        )}
-
-        {updateResult && (
-          <PanelSectionRow>
-            <div
-              style={{
-                fontSize: "11px",
-                padding: "var(--gaiben-space-sm) var(--gaiben-space-md)",
-                borderRadius: "var(--gaiben-radius-md)",
-                background: "var(--gaiben-bg-surface-subtle)",
-                color: updateResult.ok ? "var(--gaiben-success)" : "var(--gaiben-danger)",
-                width: "100%",
-                wordBreak: "break-word",
-              }}
-            >
-              {updateResult.ok
-                ? `Updated cleanly to commit ${updateResult.commit || "latest"}.`
-                : `Update error: ${updateResult.error || "Unknown error"}`}
-            </div>
-          </PanelSectionRow>
-        )}
-
+      <PanelSection title="Reset & Build Info">
         <PanelSectionRow>
           <ButtonItem
             layout="below"
